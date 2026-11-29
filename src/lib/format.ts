@@ -1,4 +1,36 @@
-import type { BatchStatus, Role } from '../domain/model';
+import {
+  documentMatches,
+  organization,
+  type AppState,
+  type Batch,
+  type DisplayStatus,
+  type Role,
+} from '../domain/model';
+
+export function issueLabel(batch: Batch) {
+  if (documentMatches(batch) && ['customs', 'integrity'].includes(batch.status))
+    return 'Սպասում է վերահսկողի որոշմանը';
+  return batch.note || statusLabels[batch.status];
+}
+
+export function activityEntries(state: AppState) {
+  return [
+    ...state.batches.flatMap((batch) =>
+      batch.events.map((event) => ({ ...event, batchId: batch.id })),
+    ),
+    ...state.transactions
+      .filter((tx) => tx.batchId === '—' && tx.status === 'success')
+      .map((tx) => ({
+        id: tx.id,
+        title: tx.title,
+        date: tx.date,
+        city: organization(tx.orgId).city,
+        batchId: '—',
+        hash: tx.hash,
+        type: 'access' as const,
+      })),
+  ].sort((a, b) => b.date.localeCompare(a.date));
+}
 
 export const roleLabels: Record<Role, string> = {
   manufacturer: 'Արտադրող',
@@ -6,15 +38,16 @@ export const roleLabels: Record<Role, string> = {
   admin: 'Վերահսկող',
   consumer: 'Սպառող',
 };
-export const statusLabels: Record<BatchStatus, string> = {
+export const statusLabels: Record<DisplayStatus, string> = {
   ready: 'Պատրաստ է',
   in_transit: 'Ճանապարհին',
   customs: 'Մաքսային սպասում',
   integrity: 'Ստուգման կարիք',
   incident: 'Բաց խնդիր',
   delivered: 'Առաքված է',
+  awaiting: 'Սպասում է ընդունման',
 };
-export const publicStatusLabels: Record<BatchStatus, string> = {
+export const publicStatusLabels: Record<DisplayStatus, string> = {
   ...statusLabels,
   integrity: 'Լրացուցիչ ստուգում',
   incident: 'Առաքումը հետաձգված է',

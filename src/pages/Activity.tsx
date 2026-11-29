@@ -1,90 +1,125 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { Download, Search } from 'lucide-react';
 import { useApp } from '../store';
 import { organization } from '../domain/model';
-import { dateTime, downloadBlob, shortHash } from '../lib/format';
-import { Empty } from '../components/UI';
+import { activityEntries, dateTime, downloadBlob } from '../lib/format';
+import { Button, Empty } from '../components/UI';
 
 export default function Activity() {
   const { state } = useApp();
   const [query, setQuery] = useState('');
-  const events = state.batches
-    .flatMap((batch) => batch.events.map((event) => ({ ...event, batchId: batch.id })))
-    .sort((a, b) => b.date.localeCompare(a.date));
+  const [tab, setTab] = useState<'events' | 'transactions'>('events');
+  const events = activityEntries(state);
+  const matches = (value: string) => value.toLocaleLowerCase().includes(query.toLocaleLowerCase());
   const filtered = events.filter((event) =>
-    `${event.title} ${event.batchId} ${event.city}`.toLowerCase().includes(query.toLowerCase()),
+    matches(`${event.title} ${event.batchId} ${event.city}`),
+  );
+  const transactions = state.transactions.filter((tx) =>
+    matches(`${tx.title} ${tx.batchId} ${organization(tx.orgId).name}`),
   );
   return (
     <>
-      <section className="card">
+      <div className="tabs" role="tablist" aria-label="Պատմություն">
+        <button
+          id="events-tab"
+          role="tab"
+          aria-controls="activity-panel"
+          aria-selected={tab === 'events'}
+          tabIndex={tab === 'events' ? 0 : -1}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+              setTab('transactions');
+              document.getElementById('transactions-tab')?.focus();
+            }
+          }}
+          onClick={() => setTab('events')}
+        >
+          Իրադարձություններ
+        </button>
+        <button
+          id="transactions-tab"
+          role="tab"
+          aria-controls="activity-panel"
+          aria-selected={tab === 'transactions'}
+          tabIndex={tab === 'transactions' ? 0 : -1}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+              setTab('events');
+              document.getElementById('events-tab')?.focus();
+            }
+          }}
+          onClick={() => setTab('transactions')}
+        >
+          Web3 գործարքներ
+        </button>
+      </div>
+      <section
+        className="card"
+        id="activity-panel"
+        role="tabpanel"
+        aria-labelledby={tab === 'events' ? 'events-tab' : 'transactions-tab'}
+      >
         <div className="card-heading">
-          <div>
-            <h2>Իրադարձությունների մատյան</h2>
-            <p>Փոխանցումները, խնդիրներն ու ուղղումները՝ ժամանակագրական հերթականությամբ</p>
-          </div>
-          <button
-            className="button secondary small"
+          <label className="search-input">
+            <Search size={16} />
+            <input
+              placeholder="Որոնել պատմության մեջ…"
+              aria-label="Որոնել իրադարձություն"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+          <Button
+            className="small"
             onClick={() =>
               downloadBlob(
-                JSON.stringify(events, null, 2),
-                'armtrace-events.json',
+                JSON.stringify(tab === 'events' ? filtered : transactions, null, 2),
+                tab === 'events' ? 'armtrace-events.json' : 'armtrace-transactions.json',
                 'application/json',
               )
             }
           >
             <Download size={15} />
             Արտահանել JSON
-          </button>
+          </Button>
         </div>
-        <div className="table-toolbar">
-          <label className="search-input">
-            <Search size={16} />
-            <input
-              placeholder="Որոնել իրադարձություն…"
-              aria-label="Որոնել իրադարձություն"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </label>
-        </div>
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Իրադարձություն</th>
-                <th>Խմբաքանակ</th>
-                <th>Վայր</th>
-                <th>Ամսաթիվ</th>
-                <th>Գործարքի հեշ</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((event) => (
-                <tr key={event.id}>
-                  <td className="event-title">{event.title}</td>
-                  <td className="mono">{event.batchId}</td>
-                  <td>{event.city}</td>
-                  <td>{dateTime(event.date)}</td>
-                  <td className="mono" title={event.hash}>
-                    {shortHash(event.hash)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {!filtered.length && <Empty title="Իրադարձություն չի գտնվել" />}
-      </section>
-      <section className="card">
-        <div className="card-heading">
-          <div>
-            <h2>Web3 գործարքներ</h2>
-            <p>Այս դիտարկիչում կատարված սիմուլյացված գործարքները</p>
-          </div>
-        </div>
-        {state.transactions.length ? (
+        {tab === 'events' ? (
+          filtered.length ? (
+            <div className="table-scroll">
+              <table className="responsive-table activity-table">
+                <thead>
+                  <tr>
+                    <th>Իրադարձություն</th>
+                    <th>Խմբաքանակ</th>
+                    <th>Վայր</th>
+                    <th>Ամսաթիվ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((event) => (
+                    <tr key={event.id}>
+                      <td>
+                        <strong>{event.title}</strong>
+                        <details>
+                          <summary>Մանրամասներ</summary>
+                          <p className="mobile-event-title">{event.title}</p>
+                          <code className="hash-value">{event.hash}</code>
+                        </details>
+                      </td>
+                      <td>{event.batchId}</td>
+                      <td className="mobile-secondary">{event.city}</td>
+                      <td className="mobile-secondary">{dateTime(event.date)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <Empty title="Իրադարձություն չի գտնվել" />
+          )
+        ) : transactions.length ? (
           <div className="table-scroll">
-            <table>
+            <table className="responsive-table">
               <thead>
                 <tr>
                   <th>Գործողություն</th>
@@ -94,14 +129,18 @@ export default function Activity() {
                 </tr>
               </thead>
               <tbody>
-                {state.transactions.map((tx, i) => (
-                  <tr key={`${tx.id}-${i}`}>
+                {transactions.map((tx, index) => (
+                  <tr key={`${tx.id}-${index}`}>
                     <td>
-                      {tx.title}
-                      <small className="block mono muted">{tx.batchId}</small>
+                      <strong>{tx.title}</strong>
+                      <small>{tx.batchId}</small>
+                      <details>
+                        <summary>Գործարքի հեշ</summary>
+                        <code className="hash-value">{tx.hash}</code>
+                      </details>
                     </td>
                     <td>{organization(tx.orgId).name}</td>
-                    <td>{dateTime(tx.date)}</td>
+                    <td className="mobile-secondary">{dateTime(tx.date)}</td>
                     <td>
                       <span
                         className={`badge ${tx.status === 'success' ? 'delivered' : 'incident'}`}
@@ -115,9 +154,7 @@ export default function Activity() {
             </table>
           </div>
         ) : (
-          <Empty title="Գործարքներ դեռ չկան">
-            Կատարեք առաջին ստորագրությունը՝ պատմությունն այստեղ տեսնելու համար։
-          </Empty>
+          <Empty title="Գործարքներ դեռ չկան" />
         )}
       </section>
     </>

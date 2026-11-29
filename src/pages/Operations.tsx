@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -6,9 +6,7 @@ import {
   Download,
   FileCheck2,
   FileWarning,
-  LockKeyhole,
   PackageCheck,
-  ShieldCheck,
   Upload,
   X,
 } from 'lucide-react';
@@ -16,6 +14,7 @@ import { useApp } from '../store';
 import {
   type Batch,
   type RegisterInput,
+  accessBlockReason,
   canTransfer,
   canResolve,
   documentMatches,
@@ -28,8 +27,17 @@ import {
   routes,
   sha256,
 } from '../domain/model';
-import { dateTime, downloadBlob, shortHash } from '../lib/format';
-import { Badge, Empty, GarmentArt, Modal } from '../components/UI';
+import { dateTime, downloadBlob, roleLabels } from '../lib/format';
+import {
+  ActionBar,
+  BatchBadge,
+  Button,
+  Card,
+  ConfirmDialog,
+  Empty,
+  Field,
+  Modal,
+} from '../components/UI';
 import RouteMap from '../components/RouteMap';
 
 export function BatchPicker({ batch, onSelect }: { batch: Batch; onSelect: (id: string) => void }) {
@@ -37,10 +45,10 @@ export function BatchPicker({ batch, onSelect }: { batch: Batch; onSelect: (id: 
   return (
     <label className="batch-picker">
       Խմբաքանակ
-      <select value={batch.id} onChange={(e) => onSelect(e.target.value)}>
-        {state.batches.map((b) => (
-          <option key={b.id} value={b.id}>
-            {b.id} · {b.name}
+      <select value={batch.id} onChange={(event) => onSelect(event.target.value)}>
+        {state.batches.map((item) => (
+          <option key={item.id} value={item.id}>
+            {item.id} · {item.name}
           </option>
         ))}
       </select>
@@ -49,63 +57,56 @@ export function BatchPicker({ batch, onSelect }: { batch: Batch; onSelect: (id: 
 }
 
 export function TransferPanel({ batch }: { batch: Batch }) {
-  const { actor, request, setIdentity } = useApp();
+  const { state, actor, request, setIdentity, connect } = useApp();
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState('');
-  const next = nextStop(batch);
-  const receiverId = batch.transfer?.to ?? next?.organizationId;
+  useEffect(() => {
+    setRejecting(false);
+    setNote('');
+  }, [batch.id, actor.orgId, actor.role]);
+  const receiverId = batch.transfer?.to ?? nextStop(batch)?.organizationId;
   const sender = organization(batch.custodianId);
   const receiver = receiverId ? organization(receiverId) : null;
+  const active = state.access[actor.orgId];
+  const allowed = active && actor.connected;
   const switchTo = (id: string) => {
     const org = organization(id);
     setIdentity(org.role, id);
   };
+  const delivered = batch.status === 'delivered';
   return (
     <div className="transfer-panel">
-      <div className="transfer-heading">
-        <span className="section-icon">
-          <ShieldCheck size={21} />
-        </span>
-        <div>
-          <h3>Պատասխանատվության փոխանցում</h3>
-          <p>Երկկողմանի հաստատում · Multisig 2/2</p>
+      <span className="badge">Multisig 2/2</span>
+      {!delivered && (
+        <div className="transfer-parties">
+          <div>
+            <span className="avatar">{sender.initials}</span>
+            <small>Ուղարկող</small>
+            <strong>{sender.name}</strong>
+            <span className={`signature-state ${batch.transfer ? 'signed' : ''}`}>
+              {batch.transfer ? (
+                <>
+                  <Check size={13} />
+                  Ստորագրված է
+                </>
+              ) : (
+                'Սպասում է ստորագրության'
+              )}
+            </span>
+          </div>
+          <ArrowRight size={20} />
+          <div>
+            <span className="avatar green">{receiver?.initials ?? '✓'}</span>
+            <small>Ստացող</small>
+            <strong>{receiver?.name ?? 'Երթուղին ավարտված է'}</strong>
+            <span className="signature-state">Սպասում է հաստատման</span>
+          </div>
         </div>
-      </div>
-      <div className="transfer-parties">
-        <div>
-          <span className="avatar">{sender.initials}</span>
-          <small>Ուղարկող</small>
-          <strong>{sender.name}</strong>
-          <span className={`signature-state ${batch.transfer ? 'signed' : ''}`}>
-            {batch.transfer ? (
-              <>
-                <Check size={13} />
-                Ստորագրված է
-              </>
-            ) : (
-              'Սպասում է ստորագրության'
-            )}
-          </span>
-        </div>
-        <ArrowRight size={23} />
-        <div>
-          <span className="avatar green">{receiver?.initials ?? '✓'}</span>
-          <small>Ստացող</small>
-          <strong>{receiver?.name ?? 'Երթուղին ավարտված է'}</strong>
-          <span className="signature-state">{receiver ? 'Սպասում է հաստատման' : 'Առաքված է'}</span>
-        </div>
-      </div>
-      <div className="custody-notice">
-        <LockKeyhole size={15} />
-        <span>
-          Ընթացիկ պատասխանատու՝ <strong>{sender.name}</strong>
-        </span>
-      </div>
+      )}
       {batch.note && (
         <div className="issue-box">
           <FileWarning size={18} />
           <div>
-            <strong>Փոխանցումը կասեցված է</strong>
             <p>{batch.note}</p>
             <a href="#/documents" className="text-button">
               Դիտել փաստաթղթերն ու խնդիրը <ArrowRight size={14} />
@@ -113,34 +114,47 @@ export function TransferPanel({ batch }: { batch: Batch }) {
           </div>
         </div>
       )}
+      {delivered && (
+        <div className="success-box">
+          <CheckCircle2 size={20} />
+          Խմբաքանակն առաքված է։
+        </div>
+      )}
       {canTransfer(batch) &&
         (actor.orgId === batch.custodianId ? (
-          <button
-            className="button primary full"
-            onClick={() =>
-              request({
-                title: 'Ստորագրել փոխանցումը',
-                command: { type: 'transfer', batchId: batch.id },
-              })
-            }
-          >
-            Ստորագրել և փոխանցել <ArrowRight size={16} />
-          </button>
+          <>
+            <ActionBar>
+              <Button
+                variant="primary"
+                disabled={!allowed || !receiverId || !state.access[receiverId]}
+                onClick={() =>
+                  request({
+                    title: 'Ստորագրել փոխանցումը',
+                    command: { type: 'transfer', batchId: batch.id },
+                  })
+                }
+              >
+                Ստորագրել և փոխանցել <ArrowRight size={16} />
+              </Button>
+            </ActionBar>
+            {receiverId && !state.access[receiverId] && (
+              <p className="operation-hint">Ստացողի մուտքն անջատված է։</p>
+            )}
+          </>
         ) : (
-          <button className="button secondary full" onClick={() => switchTo(batch.custodianId)}>
-            Անցնել ուղարկողի միջավայրին
-          </button>
+          <Button onClick={() => switchTo(batch.custodianId)}>Անցնել ուղարկողի միջավայրին</Button>
         ))}
       {batch.transfer &&
         !batch.note &&
         (actor.orgId === batch.transfer.to ? (
-          <div className="button-row">
-            <button className="button danger-outline" onClick={() => setRejecting(true)}>
+          <ActionBar>
+            <Button variant="danger-outline" disabled={!allowed} onClick={() => setRejecting(true)}>
               <X size={16} />
               Մերժել ընդունումը
-            </button>
-            <button
-              className="button primary"
+            </Button>
+            <Button
+              variant="primary"
+              disabled={!allowed}
               onClick={() =>
                 request({
                   title: 'Confirm Custody',
@@ -150,53 +164,58 @@ export function TransferPanel({ batch }: { batch: Batch }) {
             >
               <PackageCheck size={17} />
               Confirm Custody
-            </button>
-          </div>
+            </Button>
+          </ActionBar>
         ) : (
-          <div className="info-box">
-            Ուղարկողի ստորագրությունը գրանցված է։
-            <button className="text-button" onClick={() => switchTo(batch.transfer!.to)}>
-              Անցնել ստացողին և հաստատել <ArrowRight size={14} />
-            </button>
-          </div>
+          <Button onClick={() => switchTo(batch.transfer!.to)}>
+            Անցնել ստացողին և հաստատել <ArrowRight size={14} />
+          </Button>
         ))}
-      {batch.status === 'delivered' && (
-        <div className="success-box">
-          <CheckCircle2 size={20} />
-          Խմբաքանակն առաքված է։ Բոլոր փոխանցումները հաստատված են։
-        </div>
-      )}
-      {rejecting && (
-        <form
-          className="info-box rejection-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            request({
-              title: 'Մերժել ընդունումը',
-              command: { type: 'reject', batchId: batch.id, note },
-            });
-            setRejecting(false);
-          }}
-        >
-          <p>Պատասխանատվությունը կմնա ուղարկողի մոտ։</p>
-          <label className="field full">
-            Պատճառ
-            <textarea
-              minLength={4}
-              maxLength={300}
-              required
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Օրինակ՝ վնասված փաթեթավորում"
-            />
-          </label>
-          <div className="button-row full">
-            <button type="button" className="button secondary" onClick={() => setRejecting(false)}>
-              Չեղարկել
+      {!delivered &&
+        active &&
+        !actor.connected &&
+        (actor.orgId === batch.custodianId || actor.orgId === batch.transfer?.to) && (
+          <p className="operation-hint">
+            <button className="text-button" onClick={connect}>
+              Միացնել դրամապանակը
             </button>
-            <button className="button danger">Գրանցել մերժումը</button>
-          </div>
-        </form>
+          </p>
+        )}
+      {!active && <p className="operation-hint">Այս կազմակերպության մուտքն անջատված է։</p>}
+      {rejecting && batch.transfer?.to === actor.orgId && (
+        <Modal title="Մերժել ընդունումը" onClose={() => setRejecting(false)}>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (
+                request({
+                  title: 'Մերժել ընդունումը',
+                  command: { type: 'reject', batchId: batch.id, note },
+                })
+              )
+                setRejecting(false);
+            }}
+          >
+            <p className="muted">
+              Պատասխանատվությունը կմնա ուղարկողի մոտ։ Փոխանցումը կկասեցվի մինչև խնդրի լուծումը։
+            </p>
+            <Field label="Պատճառ">
+              <textarea
+                minLength={4}
+                maxLength={300}
+                required
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+              />
+            </Field>
+            <div className="button-row">
+              <Button onClick={() => setRejecting(false)}>Չեղարկել</Button>
+              <Button type="submit" variant="danger" disabled={!allowed}>
+                Գրանցել մերժումը
+              </Button>
+            </div>
+          </form>
+        </Modal>
       )}
     </div>
   );
@@ -206,75 +225,29 @@ export function Transfers({ batch, onSelect }: { batch: Batch; onSelect: (id: st
   return (
     <>
       <BatchPicker batch={batch} onSelect={onSelect} />
-      <div className="operations-grid">
-        <section className="card padded">
-          <div className="inline-heading">
-            <div>
-              <span className="eyebrow">{batch.id}</span>
-              <h2>{batch.name}</h2>
-            </div>
-            <Badge status={batch.status} />
+      <Card className="operation-main">
+        <div className="inline-heading">
+          <div>
+            <small>{batch.id}</small>
+            <h2>{batch.name}</h2>
           </div>
-          <TransferPanel batch={batch} />
-        </section>
-        <section className="card padded">
-          <h2>Ինչպե՞ս է աշխատում փոխանցումը</h2>
-          <div className="explanation-steps">
-            {[
-              [
-                '01',
-                'Ուղարկողը ստորագրում է',
-                'Խմբաքանակը շարունակում է մնալ նրա պատասխանատվության տակ։',
-              ],
-              ['02', 'Ստացողը ստուգում է', 'Ստուգվում են ապրանքն ու փաթեթավորման վիճակը։'],
-              ['03', 'Երկրորդ ստորագրություն', 'Միայն հաստատումից հետո է փոխվում պատասխանատուն։'],
-            ].map(([n, title, body]) => (
-              <div key={n}>
-                <span>{n}</span>
-                <section>
-                  <h3>{title}</h3>
-                  <p>{body}</p>
-                </section>
-              </div>
-            ))}
-          </div>
-          <div className="info-box">
-            Դերը կամ կազմակերպությունը փոխելիս դրամապանակը պետք է կրկին միացնել։
-          </div>
-        </section>
-      </div>
+          <BatchBadge batch={batch} />
+        </div>
+        <TransferPanel key={batch.id} batch={batch} />
+      </Card>
     </>
   );
 }
 
 export function RoutePage({ batch, onSelect }: { batch: Batch; onSelect: (id: string) => void }) {
-  const { state } = useApp();
   const route = routeFor(batch.routeId);
   return (
     <>
-      <div className="route-options">
-        {state.batches.slice(0, 4).map((b) => (
-          <button
-            key={b.id}
-            className={`route-option ${batch.id === b.id ? 'selected' : ''}`}
-            onClick={() => onSelect(b.id)}
-          >
-            <span className="mono">{b.id}</span>
-            <strong>{routeFor(b.routeId).name}</strong>
-            <Badge status={b.status} />
-          </button>
-        ))}
-      </div>
       <BatchPicker batch={batch} onSelect={onSelect} />
       <section className="card">
         <div className="card-heading">
-          <div>
-            <h2>{route.name}</h2>
-            <p>
-              {route.countries} · {batch.name}
-            </p>
-          </div>
-          <Badge status={batch.status} />
+          <h2>{route.name}</h2>
+          <BatchBadge batch={batch} />
         </div>
         <RouteMap batch={batch} />
         <div className="route-progress">
@@ -283,114 +256,139 @@ export function RoutePage({ batch, onSelect }: { batch: Batch; onSelect: (id: st
               <span>{index < batch.stage ? <Check size={15} /> : index + 1}</span>
               <strong>{stop.city}</strong>
               <small>{stop.kind}</small>
-              <small className="mono">
-                {stop.lat.toFixed(3)}, {stop.lng.toFixed(3)}
-              </small>
             </div>
           ))}
         </div>
+        <details className="technical-details route-technical">
+          <summary>Ցուցադրական կոորդինատներ</summary>
+          {route.stops.map((stop) => (
+            <p key={stop.city}>
+              {stop.city} · {stop.lat.toFixed(3)}, {stop.lng.toFixed(3)}
+            </p>
+          ))}
+        </details>
       </section>
     </>
   );
 }
 
 export function Documents({ batch, onSelect }: { batch: Batch; onSelect: (id: string) => void }) {
-  const { actor, request, notify } = useApp();
+  const { state, actor, request, notify, connect } = useApp();
   const [hashing, setHashing] = useState(false);
   const [note, setNote] = useState('');
+  const alive = useRef(true);
+  const uploadInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    setNote('');
+  }, [actor.orgId]);
   const hasIssue = ['customs', 'integrity', 'incident'].includes(batch.status);
   const permitted =
-    actor.role === 'admin' ||
-    actor.orgId === batch.custodianId ||
-    actor.orgId === batch.manufacturerId;
+    state.access[actor.orgId] &&
+    (actor.role === 'admin' ||
+      actor.orgId === batch.custodianId ||
+      actor.orgId === batch.manufacturerId);
+  const allowed = permitted && actor.connected;
+  const matches = documentMatches(batch);
   return (
     <>
       <BatchPicker batch={batch} onSelect={onSelect} />
-      <div className="operations-grid">
-        <section className="card padded">
+      <div className={`operations-grid ${actor.role === 'admin' ? 'controller-documents' : ''}`}>
+        <Card className="document-upload">
           <div className="inline-heading">
-            <div>
-              <h2>Առաքման փաստաթուղթ</h2>
-              <p className="muted mono">{batch.id}</p>
-            </div>
-            <span className={`document-state ${documentMatches(batch) ? 'verified' : ''}`}>
-              {documentMatches(batch) ? <FileCheck2 size={25} /> : <FileWarning size={25} />}
+            <h2>
+              {matches
+                ? 'Փաստաթուղթը համապատասխանում է'
+                : batch.document.versions.length
+                  ? 'Փաստաթուղթը չի համապատասխանում'
+                  : 'Փաստաթուղթը բացակայում է'}
+            </h2>
+            <span className={`document-state ${matches ? 'verified' : ''}`}>
+              {matches ? <FileCheck2 size={24} /> : <FileWarning size={24} />}
             </span>
           </div>
-          <div className={documentMatches(batch) ? 'success-box' : 'info-box'}>
-            {documentMatches(batch)
-              ? 'Վերջին ֆայլը համապատասխանում է գրանցված բնօրինակին։'
-              : 'Ավելացրեք փաստաթուղթ՝ ամբողջականությունը ստուգելու համար։'}
-          </div>
-          <label className={`upload-area ${!permitted || hashing ? 'disabled' : ''}`}>
-            <Upload size={27} />
-            <strong>{hashing ? 'Calculating SHA-256…' : 'Ընտրել փաստաթուղթ'}</strong>
+          <label className={`upload-area ${!allowed || hashing ? 'disabled' : ''}`}>
+            <Upload size={24} />
+            <strong>{hashing ? 'Հաշվարկվում է SHA-256…' : 'Ընտրել փաստաթուղթ'}</strong>
             <span>Մինչև 5 MB · ֆայլի բովանդակությունը չի հրապարակվում</span>
             <input
+              ref={uploadInput}
               type="file"
               aria-label="Վերբեռնել փաստաթուղթ"
-              disabled={!permitted || hashing}
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
+              disabled={!allowed || hashing}
+              onChange={async (event) => {
+                const input = event.currentTarget;
+                const file = input.files?.[0];
                 if (!file) return;
                 if (file.size > 5 * 1024 * 1024) {
-                  notify('Ֆայլը պետք է լինի մինչև 5 MB։');
-                  e.target.value = '';
+                  notify('Ֆայլը պետք է լինի մինչև 5 MB։', 'error');
+                  input.value = '';
                   return;
                 }
                 setHashing(true);
                 try {
                   const hash = await sha256(await file.arrayBuffer());
+                  if (!alive.current) {
+                    notify('Խմբաքանակը փոխվեց․ կրկին ընտրեք փաստաթուղթը։');
+                    return;
+                  }
                   request({
                     title: 'Գրանցել փաստաթղթի հեշը',
                     command: { type: 'upload', batchId: batch.id, name: file.name, hash },
                   });
                 } catch {
-                  notify('Ֆայլը չհաջողվեց կարդալ։ Փորձեք կրկին։');
+                  notify('Ֆայլը չհաջողվեց կարդալ։ Փորձեք կրկին։', 'error');
                 } finally {
-                  setHashing(false);
-                  e.target.value = '';
+                  if (alive.current) setHashing(false);
+                  input.value = '';
                 }
               }}
             />
           </label>
           {!permitted && (
-            <p className="fine-print">Ավելացնել կարող է պատասխանատուն, արտադրողը կամ վերահսկողը։</p>
+            <p className="operation-hint">
+              Ավելացնել կարող է ակտիվ պատասխանատուն, արտադրողը կամ վերահսկողը։
+            </p>
+          )}
+          {permitted && !actor.connected && <Button onClick={connect}>Միացնել դրամապանակը</Button>}
+          {permitted && !(actor.role === 'admin' && hasIssue && canResolve(batch)) && (
+            <ActionBar>
+              <Button
+                variant="primary"
+                disabled={!allowed || hashing}
+                onClick={() => uploadInput.current?.click()}
+              >
+                <Upload size={17} />
+                Ընտրել փաստաթուղթ
+              </Button>
+            </ActionBar>
           )}
           <button
-            className="button secondary full"
+            className="text-button"
             onClick={() => downloadBlob(referenceDocument(batch.id), `${batch.id}-original.txt`)}
           >
             <Download size={16} />
             Ներբեռնել ցուցադրական բնօրինակը
           </button>
-          <p className="fine-print">
-            Ստուգման համար ներբեռնեք բնօրինակը և կրկին վերբեռնեք։ Փոփոխված ֆայլը կառաջացնի
-            անհամապատասխանություն։
-          </p>
           <details className="technical-details">
             <summary>Գրանցված SHA-256</summary>
             <code className="hash-value">{batch.document.expectedHash}</code>
           </details>
-        </section>
-        <section className="card padded">
-          <h2>Խնդրի կարգավորում</h2>
-          {hasIssue ? (
-            <>
-              <div className="issue-box">
-                <FileWarning size={20} />
-                <p>{batch.note}</p>
-              </div>
-              <Badge status={batch.status} />
-              <p className="muted">
-                {batch.status === 'incident'
-                  ? 'Գրանցեք զննման կամ վերափաթեթավորման արդյունքը։'
-                  : 'Շարունակելուց առաջ պահանջվում է բնօրինակին համապատասխան փաստաթուղթ։'}
-              </p>
-              {actor.role === 'admin' ? (
+        </Card>
+        {actor.role === 'admin' ? (
+          <Card className="document-resolution">
+            <h2>Խնդրի կարգավորում</h2>
+            {hasIssue ? (
+              <>
+                <p className="issue-description">{batch.note}</p>
                 <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
+                  onSubmit={(event) => {
+                    event.preventDefault();
                     request({
                       title: 'Հաստատել խնդրի լուծումը',
                       command: { type: 'resolve', batchId: batch.id, note },
@@ -398,67 +396,79 @@ export function Documents({ batch, onSelect }: { batch: Batch; onSelect: (id: st
                     });
                   }}
                 >
-                  <label className="field">
-                    Լուծման նկարագրություն
+                  <Field label="Լուծման նկարագրություն">
                     <textarea
                       value={note}
-                      onChange={(e) => setNote(e.target.value)}
+                      onChange={(event) => setNote(event.target.value)}
                       required
                       minLength={4}
                       maxLength={300}
                       placeholder="Նկարագրեք ստուգման արդյունքը…"
                     />
-                  </label>
-                  <button className="button primary full" disabled={!canResolve(batch)}>
-                    <CheckCircle2 size={17} />
-                    {batch.status === 'customs' ? 'Թույլատրել շարունակել երթուղին' : 'Փակել խնդիրը'}
-                  </button>
+                  </Field>
+                  {!canResolve(batch) && (
+                    <p className="operation-hint">
+                      Նախ ավելացրեք բնօրինակին համապատասխան փաստաթուղթ։
+                    </p>
+                  )}
+                  <div className={canResolve(batch) ? 'action-bar' : 'resolution-action'}>
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      disabled={!allowed || !canResolve(batch)}
+                    >
+                      <CheckCircle2 size={17} />
+                      {batch.status === 'customs'
+                        ? 'Թույլատրել շարունակել երթուղին'
+                        : 'Փակել խնդիրը'}
+                    </Button>
+                  </div>
                 </form>
-              ) : (
-                <div className="info-box">Խնդրի լուծումը հաստատում է վերահսկողը։</div>
-              )}
-            </>
-          ) : (
-            <div className="all-clear">
-              <CheckCircle2 size={42} />
-              <strong>Բաց խնդիրներ չկան</strong>
-              <p>Խմբաքանակը պատրաստ է հաջորդ քայլին։</p>
-            </div>
-          )}
-        </section>
+              </>
+            ) : (
+              <div className="all-clear">
+                <CheckCircle2 size={24} />
+                <strong>Բաց խնդիրներ չկան</strong>
+              </div>
+            )}
+          </Card>
+        ) : (
+          hasIssue && (
+            <p className="operation-hint document-resolution">
+              Խնդրի լուծումը հաստատում է վերահսկողը։
+            </p>
+          )
+        )}
       </div>
       <section className="card">
         <div className="card-heading">
-          <div>
-            <h2>Փաստաթղթի տարբերակներ</h2>
-            <p>Նախորդ գրառումները պահպանվում են։</p>
-          </div>
+          <h2>Փաստաթղթի տարբերակներ</h2>
         </div>
         {batch.document.versions.length ? (
           <div className="table-scroll">
-            <table>
+            <table className="responsive-table">
               <thead>
                 <tr>
                   <th>Ֆայլ</th>
-                  <th>SHA-256</th>
                   <th>Գրանցվել է</th>
                   <th>Արդյունք</th>
                 </tr>
               </thead>
               <tbody>
-                {batch.document.versions.map((v, index) => (
+                {batch.document.versions.map((version, index) => (
                   <tr key={index}>
                     <td>
-                      {v.name}
-                      <small className="block muted">Տարբերակ {index + 1}</small>
+                      <strong>{version.name}</strong>
+                      <small>Տարբերակ {index + 1}</small>
+                      <details>
+                        <summary>SHA-256</summary>
+                        <code className="hash-value">{version.hash}</code>
+                      </details>
                     </td>
-                    <td className="mono" title={v.hash}>
-                      {shortHash(v.hash)}
-                    </td>
-                    <td>{dateTime(v.date)}</td>
+                    <td data-label="Գրանցվել է">{dateTime(version.date)}</td>
                     <td>
-                      <span className={`badge ${v.matches ? 'delivered' : 'incident'}`}>
-                        {v.matches ? 'Համապատասխանում է' : 'Չի համապատասխանում'}
+                      <span className={`badge ${version.matches ? 'delivered' : 'incident'}`}>
+                        {version.matches ? 'Համապատասխանում է' : 'Չի համապատասխանում'}
                       </span>
                     </td>
                   </tr>
@@ -479,10 +489,10 @@ export function RegisterModal({
   onCreated,
 }: {
   onClose: () => void;
-  onCreated: () => void;
+  onCreated: (id: string) => void;
 }) {
-  const { actor, state, request } = useApp();
-  const allowedRoutes = routes.filter((r) => r.source === actor.orgId);
+  const { actor, state, request, tx, connect, notify } = useApp();
+  const allowedRoutes = routes.filter((route) => route.source === actor.orgId);
   const [input, setInput] = useState<RegisterInput>({
     name: '',
     sku: '',
@@ -495,118 +505,114 @@ export function RegisterModal({
     routeId: allowedRoutes[0]?.id ?? 'am-ge',
   });
   const [busy, setBusy] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   const set = <K extends keyof RegisterInput>(key: K, value: RegisterInput[K]) =>
     setInput((current) => ({ ...current, [key]: value }));
+  // Keep the draft mounted while the signing dialog is open, including Fail/Cancel.
+  if (tx) return null;
   return (
     <Modal title="Նոր խմբաքանակ" onClose={onClose} wide>
       <form
-        onSubmit={async (e) => {
-          e.preventDefault();
+        onSubmit={async (event) => {
+          event.preventDefault();
           setBusy(true);
           try {
             const id = nextBatchId(state);
             const expectedHash = await sha256(referenceDocument(id));
+            if (!alive.current) return;
             request({
               title: 'Գրանցել նոր խմբաքանակ',
               command: { type: 'register', batchId: id, input, expectedHash },
-              onSuccess: onCreated,
+              onSuccess: () => onCreated(id),
             });
-            onClose();
+          } catch {
+            notify('Չհաջողվեց պատրաստել խմբաքանակը։ Փորձեք կրկին։', 'error');
           } finally {
-            setBusy(false);
+            if (alive.current) setBusy(false);
           }
         }}
       >
-        <div className="form-intro">
-          <GarmentArt type={input.garment} />
-          <div>
-            <h3>Ապրանքի տվյալներ</h3>
-            <p>Մեկ խմբաքանակում՝ մեկ արտիկուլ, գույն և չափս։</p>
-          </div>
-        </div>
         <div className="form-grid">
-          <label className="field">
-            Ապրանքի անվանում
+          <Field label="Ապրանքի անվանում">
             <input
               value={input.name}
-              onChange={(e) => set('name', e.target.value)}
+              onChange={(event) => set('name', event.target.value)}
               required
               maxLength={120}
               placeholder="Օրինակ՝ բամբակյա շապիկ"
             />
-          </label>
-          <label className="field">
-            Արտիկուլ / SKU
+          </Field>
+          <Field label="Արտիկուլ / SKU">
             <input
               value={input.sku}
-              onChange={(e) => set('sku', e.target.value)}
+              onChange={(event) => set('sku', event.target.value)}
               required
               maxLength={40}
               placeholder="AR-TS-002"
             />
-          </label>
-          <label className="field">
-            Տեսակ
+          </Field>
+          <Field label="Տեսակ">
             <select
               value={input.garment}
-              onChange={(e) => set('garment', e.target.value as RegisterInput['garment'])}
+              onChange={(event) => set('garment', event.target.value as RegisterInput['garment'])}
             >
               <option value="tshirt">Շապիկ</option>
               <option value="jacket">Բաճկոն</option>
               <option value="jeans">Ջինս</option>
               <option value="hoodie">Հուդի</option>
             </select>
-          </label>
-          <label className="field">
-            Գույն
+          </Field>
+          <Field label="Գույն">
             <input
               value={input.color}
-              onChange={(e) => set('color', e.target.value)}
+              onChange={(event) => set('color', event.target.value)}
               required
               maxLength={40}
             />
-          </label>
-          <label className="field">
-            Չափս
-            <select value={input.size} onChange={(e) => set('size', e.target.value)}>
+          </Field>
+          <Field label="Չափս">
+            <select value={input.size} onChange={(event) => set('size', event.target.value)}>
               {['XS', 'S', 'M', 'L', 'XL', 'XXL', '28', '30', '32', '34', '36'].map((size) => (
                 <option key={size}>{size}</option>
               ))}
             </select>
-          </label>
-          <label className="field">
-            Քանակ
+          </Field>
+          <Field label="Քանակ">
             <input
               type="number"
               min={1}
               max={1000000}
               value={input.quantity}
-              onChange={(e) => set('quantity', Number(e.target.value))}
+              onChange={(event) => set('quantity', Number(event.target.value))}
               required
             />
-          </label>
-          <label className="field">
-            Բաղադրություն
+          </Field>
+          <Field label="Բաղադրություն">
             <input
               value={input.composition}
-              onChange={(e) => set('composition', e.target.value)}
+              onChange={(event) => set('composition', event.target.value)}
               required
               maxLength={120}
             />
-          </label>
-          <label className="field">
-            Արտադրության ամսաթիվ
+          </Field>
+          <Field label="Արտադրության ամսաթիվ">
             <input
               type="date"
               value={input.productionDate}
               max={new Date().toISOString().slice(0, 10)}
-              onChange={(e) => set('productionDate', e.target.value)}
+              onChange={(event) => set('productionDate', event.target.value)}
               required
             />
-          </label>
+          </Field>
           <label className="field span-two">
             Երթուղի
-            <select value={input.routeId} onChange={(e) => set('routeId', e.target.value)}>
+            <select value={input.routeId} onChange={(event) => set('routeId', event.target.value)}>
               {allowedRoutes.map((route) => (
                 <option key={route.id} value={route.id}>
                   {route.name}
@@ -615,13 +621,16 @@ export function RegisterModal({
             </select>
           </label>
         </div>
+        {!actor.connected && <Button onClick={connect}>Միացնել դրամապանակը</Button>}
         <div className="modal-actions">
-          <button type="button" className="button secondary" onClick={onClose}>
-            Չեղարկել
-          </button>
-          <button className="button primary" disabled={busy}>
+          <Button onClick={onClose}>Չեղարկել</Button>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={busy || !actor.connected || !state.access[actor.orgId]}
+          >
             {busy ? 'Պատրաստվում է…' : 'Գրանցել և ստեղծել QR'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>
@@ -629,64 +638,89 @@ export function RegisterModal({
 }
 
 export function Participants() {
-  const { state, request } = useApp();
+  const { state, actor, request, connect } = useApp();
+  const [target, setTarget] = useState<string | null>(null);
+  const org = target ? organization(target) : null;
+  if (actor.role !== 'admin') return <Empty title="Այս բաժինը հասանելի է վերահսկողին։" />;
   return (
-    <section className="card">
-      <div className="card-heading">
+    <>
+      {!actor.connected && (
         <div>
-          <h2>Ցանցի մասնակիցները</h2>
-          <p>Անջատված կազմակերպությունը չի կարող ստորագրել կամ ստանալ փոխանցումներ։</p>
+          <Button onClick={connect}>Միացնել դրամապանակը</Button>
         </div>
-      </div>
-      <div className="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>Կազմակերպություն</th>
-              <th>Տեղադրություն</th>
-              <th>Դեր</th>
-              <th>Մուտք</th>
-            </tr>
-          </thead>
-          <tbody>
-            {organizations.map((org) => (
-              <tr key={org.id}>
-                <td>
-                  <span className="participant-cell">
-                    <span className="avatar">{org.initials}</span>
-                    <strong>{org.name}</strong>
-                  </span>
-                </td>
-                <td>{org.city}</td>
-                <td>
-                  {org.role === 'manufacturer'
-                    ? 'Արտադրող'
-                    : org.role === 'logistics'
-                      ? 'Լոգիստիկա'
-                      : 'Վերահսկող'}
-                </td>
-                <td>
-                  <button
-                    role="switch"
-                    aria-checked={state.access[org.id]}
-                    aria-label={`${org.name} մուտք`}
-                    className={`toggle ${state.access[org.id] ? 'on' : ''}`}
-                    disabled={org.role === 'admin'}
-                    onClick={() =>
-                      request({
-                        title: 'Փոխել մասնակցի մուտքը',
-                        command: { type: 'access', orgId: org.id, active: !state.access[org.id] },
-                      })
-                    }
-                  >
-                    <span />
-                  </button>
-                </td>
+      )}
+      <section className="card">
+        <div className="table-scroll">
+          <table className="responsive-table">
+            <thead>
+              <tr>
+                <th>Կազմակերպություն</th>
+                <th>Տեղադրություն</th>
+                <th>Դեր</th>
+                <th>Մուտք</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
+            </thead>
+            <tbody>
+              {organizations.map((item) => {
+                const reason = state.access[item.id] ? accessBlockReason(state, item.id) : '';
+                return (
+                  <tr key={item.id}>
+                    <td className="row-main-cell">
+                      <span className="participant-cell">
+                        <span className="avatar">{item.initials}</span>
+                        <strong>{item.name}</strong>
+                      </span>
+                      {reason && (
+                        <small id={`access-${item.id}`} className="block access-reason">
+                          {reason}
+                        </small>
+                      )}
+                    </td>
+                    <td className="mobile-secondary">{item.city}</td>
+                    <td className="mobile-secondary">{roleLabels[item.role]}</td>
+                    <td className="row-action-cell">
+                      <button
+                        role="switch"
+                        aria-checked={state.access[item.id]}
+                        aria-label={`${item.name} մուտք`}
+                        className={`toggle ${state.access[item.id] ? 'on' : ''}`}
+                        disabled={!!reason || !state.access[actor.orgId] || !actor.connected}
+                        aria-describedby={reason ? `access-${item.id}` : undefined}
+                        onClick={() => setTarget(item.id)}
+                      >
+                        <span />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      {org && (
+        <ConfirmDialog
+          title={state.access[org.id] ? 'Անջատել մասնակցի մուտքը' : 'Միացնել մասնակցի մուտքը'}
+          confirmLabel="Շարունակել ստորագրմանը"
+          onClose={() => setTarget(null)}
+          onConfirm={() => {
+            if (
+              request({
+                title: 'Փոխել մասնակցի մուտքը',
+                command: { type: 'access', orgId: org.id, active: !state.access[org.id] },
+              })
+            )
+              setTarget(null);
+          }}
+        >
+          <p>
+            {org.name}
+            {state.access[org.id]
+              ? ' այլևս չի կարող ստորագրել, ընդունել փոխանցում կամ ավելացնել փաստաթուղթ։ Նախորդ գրառումները կպահպանվեն։'
+              : ' կրկին կկարողանա ստորագրել և մասնակցել փոխանցումներին։'}
+          </p>
+        </ConfirmDialog>
+      )}
+    </>
   );
 }

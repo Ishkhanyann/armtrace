@@ -1,55 +1,47 @@
-import { useState } from 'react';
-import { ArrowRight, Check, CheckCircle2, MapPin, Package, Search, Shirt } from 'lucide-react';
+﻿import { useState } from 'react';
+import { ArrowRight, Check, CheckCircle2, Package, ScanLine, Search } from 'lucide-react';
 import { type Batch, publicPassport } from '../domain/model';
-import { GarmentArt } from '../components/UI';
+import { Button, Card, GarmentArt } from '../components/UI';
 import { parseBatchLookup, publicStatusLabels, shortDate } from '../lib/format';
 
 export default function Passport({
   batch,
   missingId,
   onLookup,
+  onScan,
 }: {
   batch?: Batch;
   missingId?: string;
   onLookup: (id: string) => void;
+  onScan: () => void;
 }) {
   const [lookup, setLookup] = useState('');
   const [error, setError] = useState('');
   const passport = batch ? publicPassport(batch) : null;
   return (
     <main className="consumer-main">
-      <div className="passport-title">
-        <span className="eyebrow">ԱՐՏԱԴՐՎԱԾ Է ՎՍՏԱՀՈՒԹՅԱՄԲ</span>
-        <h1>Ճանաչեք ձեր հագուստի ճանապարհը։</h1>
-        <p>Արտադրամասից մինչև ձեր ձեռքերը՝ ամենակարևորը մեկ էջում։</p>
-      </div>
       {!passport ? (
-        <div className="card padded center">
-          <Package size={40} />
-          <h2>Ապրանքը չի գտնվել</h2>
-          <p className="muted">
-            {missingId || 'Ստուգեք խմբաքանակի համարը կամ սկանավորեք QR կոդը։'}
-          </p>
-        </div>
+        <Card>
+          <h1>Ապրանքը չի գտնվել</h1>
+          <p className="muted">{missingId || 'Ստուգեք խմբաքանակի համարը։'}</p>
+        </Card>
       ) : (
         <>
           <section className="passport-product card">
             <div className={`passport-art ${passport.garment}`}>
-              <span className="passport-brand">{passport.manufacturer}</span>
               <GarmentArt type={passport.garment} />
-              <span className="product-collection">TRACEABLE COLLECTION · 2026</span>
             </div>
             <div className="passport-info">
-              <span className="passport-kicker">
-                <Shirt size={15} />
-                Ապրանքի անձնագիր
-              </span>
-              <h2>{passport.name}</h2>
-              <p className="article">Արտիկուլ՝ {passport.sku}</p>
-              <div className="product-tags">
-                <span>{passport.color}</span>
-                <span>Չափս՝ {passport.size}</span>
+              <h1>{passport.name}</h1>
+              <div
+                className={`consumer-status ${['customs', 'integrity', 'incident'].includes(passport.status) ? 'delayed' : ''}`}
+              >
+                <Package size={22} />
+                <strong>{publicStatusLabels[passport.status]}</strong>
               </div>
+              <p className="article">
+                {passport.sku} · {passport.color} · {passport.size}
+              </p>
               <dl className="product-facts">
                 <div>
                   <dt>Բաղադրություն</dt>
@@ -68,34 +60,16 @@ export default function Passport({
                   <dd>{shortDate(passport.productionDate)}</dd>
                 </div>
               </dl>
-              <div
-                className={`consumer-status ${['customs', 'integrity', 'incident'].includes(passport.status) ? 'delayed' : ''}`}
-              >
-                <Package size={23} />
-                <div>
-                  <small>Առաքման կարգավիճակ</small>
-                  <strong>{publicStatusLabels[passport.status]}</strong>
-                </div>
-              </div>
             </div>
           </section>
-          <section className="card passport-journey">
+          <section className="card">
             <div className="card-heading">
-              <div>
-                <h2>
-                  <MapPin size={20} />
-                  Ապրանքի ճանապարհը
-                </h2>
-                <p>Կարևոր կանգառները՝ պարզ ու հասկանալի</p>
-              </div>
-              <span className="count-chip">
-                {passport.route.filter((stop) => stop.complete).length} / {passport.route.length}
-              </span>
+              <h2>Ապրանքի ճանապարհը</h2>
             </div>
             <div className="consumer-route">
               {passport.route.map((stop, index) => (
                 <div key={index} className={stop.complete ? 'complete' : ''}>
-                  <span>{stop.complete ? <Check size={19} /> : index + 1}</span>
+                  <span>{stop.complete ? <Check size={18} /> : index + 1}</span>
                   <strong>{stop.city}</strong>
                   <small>{stop.country}</small>
                   <em>{stop.complete ? 'Գրանցված է' : 'Սպասվում է'}</em>
@@ -103,7 +77,7 @@ export default function Passport({
               ))}
             </div>
           </section>
-          <section className="card padded">
+          <Card>
             <h2>Պատմության կարևոր պահերը</h2>
             <div className="public-events">
               {passport.milestones.map((event, index) => (
@@ -119,17 +93,13 @@ export default function Passport({
                 </div>
               ))}
             </div>
-          </section>
-          <div className="passport-signoff">
-            <CheckCircle2 size={19} />
-            <span>Թափանցիկ պատմություն։ Ավելի գիտակից ընտրություն։</span>
-          </div>
+          </Card>
         </>
       )}
       <form
         className="passport-lookup"
-        onSubmit={(e) => {
-          e.preventDefault();
+        onSubmit={(event) => {
+          event.preventDefault();
           const id = parseBatchLookup(lookup);
           if (id) {
             setError('');
@@ -137,13 +107,16 @@ export default function Passport({
           } else setError('Մուտքագրեք ճիշտ խմբաքանակի համարը։');
         }}
       >
-        <label htmlFor="public-lookup">Ունե՞ք այլ խմբաքանակի համար</label>
+        <label htmlFor="public-lookup">Գտնել այլ խմբաքանակ</label>
         <div>
           <Search size={17} />
           <input
             id="public-lookup"
             value={lookup}
-            onChange={(e) => setLookup(e.target.value)}
+            onChange={(event) => {
+              setLookup(event.target.value);
+              setError('');
+            }}
             placeholder="AT-2026-001"
             required
           />
@@ -156,11 +129,13 @@ export default function Passport({
             {error}
           </p>
         )}
+        <Button className="full" onClick={onScan}>
+          <ScanLine size={16} />
+          Սկանավորել այլ QR
+        </Button>
       </form>
       <footer className="consumer-footer">
-        <strong>ArmTrace</strong>
-        <span>Հագուստի ճանապարհը՝ բաց և հասանելի։</span>
-        <small>Ուսումնական ցուցադրություն</small>
+        <span>Ուսումնական ցուցադրություն</span>
       </footer>
     </main>
   );

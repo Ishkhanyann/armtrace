@@ -1,4 +1,4 @@
-import {
+﻿import {
   createContext,
   useCallback,
   useContext,
@@ -20,6 +20,7 @@ import {
   simulationHash,
 } from './domain/model';
 import { createSeed } from './domain/seed';
+import { Skeleton } from './components/UI';
 
 export type TransactionIntent = { title: string; command: Command; onSuccess?: () => void };
 export type TransactionView = TransactionIntent & {
@@ -28,6 +29,7 @@ export type TransactionView = TransactionIntent & {
   error: string;
   hash: string;
 };
+type Tone = 'success' | 'error' | 'info';
 type ContextValue = {
   state: AppState;
   actor: Actor;
@@ -36,11 +38,12 @@ type ContextValue = {
   disconnect: () => void;
   faucet: () => void;
   tx: TransactionView | null;
-  request: (intent: TransactionIntent) => void;
+  request: (intent: TransactionIntent) => boolean;
   confirm: (fail: boolean) => void;
   closeTransaction: () => void;
   notice: string;
-  notify: (message: string) => void;
+  noticeTone: Tone;
+  notify: (message: string, tone?: Tone) => void;
   reset: () => Promise<void>;
 };
 const Context = createContext<ContextValue | null>(null);
@@ -48,6 +51,14 @@ export function useApp() {
   const value = useContext(Context);
   if (!value) throw new Error('Missing app provider');
   return value;
+}
+
+// All tabs use the same exclusive lock, then read and write inside it.
+// Storage events only update React; they never write an old snapshot back.
+function withStateLock<T>(work: () => T | Promise<T>): Promise<T> {
+  return navigator.locks
+    ? navigator.locks.request(STORAGE_KEY, work)
+    : Promise.resolve().then(work);
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -59,77 +70,115 @@ export function AppProvider({ children }: { children: ReactNode }) {
   });
   const [tx, setTx] = useState<TransactionView | null>(null);
   const [notice, setNotice] = useState('');
+  const [noticeTone, setNoticeTone] = useState<Tone>('info');
   const actorRef = useRef(actor);
   actorRef.current = actor;
   const stateRef = useRef(state);
-  stateRef.current = state;
   const busy = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const notify = useCallback((message: string, tone: Tone = 'info') => {
+    setNotice(message);
+    setNoticeTone(tone);
+  }, []);
+  const adopt = useCallback((next: AppState) => {
+    stateRef.current = next;
+    setState(next);
+  }, []);
+  const readLatest = () => {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const saved = restoreState(raw);
+    if (raw && !saved) throw new Error('Պահպանված տվյալները վնասված են։ Վերաբացեք էջը։');
+    const latest = saved ?? stateRef.current;
+    if (!latest) throw new Error('Տվյալները հասանելի չեն։');
+    return latest;
+  };
+  const save = (next: AppState) => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    adopt(next);
+  };
+
   useEffect(() => {
     let alive = true;
-    void createSeed().then((seed) => {
-      if (!alive) return;
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        const restored = restoreState(raw);
-        if (raw && !restored)
-          setNotice('Պահպանված տվյալները վերականգնվել են սկզբնական օրինակներով։');
-        setState(restored ?? seed);
-      } catch {
-        setState(seed);
-        setNotice('Տվյալների պահպանումը հասանելի չէ այս դիտարկիչում։');
-      }
-    });
+    const sync = (event: StorageEvent) => {
+      if (event.key !== STORAGE_KEY && event.key !== null) return;
+      // Read current storage rather than a possibly superseded queued event.
+      const next = restoreState(localStorage.getItem(STORAGE_KEY));
+      if (next) adopt(next);
+    };
+    window.addEventListener('storage', sync);
+    void createSeed().then((seed) =>
+      withStateLock(() => {
+        if (!alive) return;
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          const restored = restoreState(raw);
+          if (!restored) {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
+            if (raw) notify('Պահպանված տվյալները վերականգնվել են սկզբնական օրինակներով։', 'error');
+          }
+          adopt(restored ?? seed);
+        } catch {
+          adopt(seed);
+          notify('Տվյալների պահպանումը հասանելի չէ այս դիտարկիչում։', 'error');
+        }
+      }),
+    );
     return () => {
       alive = false;
+      window.removeEventListener('storage', sync);
       if (timer.current) clearTimeout(timer.current);
     };
-  }, []);
-  useEffect(() => {
-    if (!state) return;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      setNotice('Փոփոխությունները պահպանված են միայն այս բացված պատուհանում։');
-    }
-  }, [state]);
+  }, [adopt, notify]);
   useEffect(() => {
     if (!notice) return;
     const timeout = setTimeout(() => setNotice(''), 5500);
     return () => clearTimeout(timeout);
   }, [notice]);
 
-  const setIdentity = useCallback((role: Role, orgId?: string) => {
-    if (busy.current) return;
-    setActor({
-      role,
-      orgId: orgId ?? organizations.find((org) => org.role === role)?.id ?? 'am-factory',
-      connected: false,
-    });
-    setTx(null);
-  }, []);
+  const setIdentity = useCallback(
+    (role: Role, orgId?: string) => {
+      if (busy.current) return;
+      if (actorRef.current.connected) notify('Դերը փոխվեց․ կրկին միացրեք դրամապանակը։');
+      setActor({
+        role,
+        orgId: orgId ?? organizations.find((org) => org.role === role)?.id ?? 'am-factory',
+        connected: false,
+      });
+      setTx(null);
+    },
+    [notify],
+  );
   const request = (intent: TransactionIntent) => {
     if (busy.current) {
-      setNotice('Սպասեք ընթացիկ գործարքի ավարտին, ապա կրկին փորձեք։');
-      return;
+      notify('Սպասեք ընթացիկ գործարքի ավարտին, ապա կրկին փորձեք։');
+      return false;
     }
     if (
       actorRef.current.orgId !== actor.orgId ||
       actorRef.current.role !== actor.role ||
       actorRef.current.connected !== actor.connected
     ) {
-      setNotice('Դերը կամ դրամապանակը փոխվել է։ Կրկին կատարեք գործողությունը։');
-      return;
+      notify('Դերը կամ դրամապանակը փոխվել է։ Կրկին կատարեք գործողությունը։', 'error');
+      return false;
     }
     if (!actor.connected) {
-      setNotice('Գործողությունը կատարելու համար միացրեք դրամապանակը։');
-      return;
+      notify('Գործողությունը կատարելու համար միացրեք դրամապանակը։');
+      return false;
     }
-    if (!state?.access[actor.orgId]) {
-      setNotice('Այս կազմակերպության մուտքն անջատված է։');
-      return;
+    let latest: AppState;
+    try {
+      latest = readLatest();
+    } catch (error) {
+      notify((error as Error).message, 'error');
+      return false;
+    }
+    adopt(latest);
+    if (!latest.access[actor.orgId]) {
+      notify('Այս կազմակերպության մուտքն անջատված է։', 'error');
+      return false;
     }
     setTx({ ...intent, actor: { ...actor }, phase: 'review', error: '', hash: '' });
+    return true;
   };
   const confirm = (fail: boolean) => {
     if (!tx || tx.phase !== 'review' || busy.current) return;
@@ -138,22 +187,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setTx({ ...snapshot, phase: 'pending' });
     timer.current = setTimeout(() => {
       const hash = simulationHash();
-      try {
-        if (fail) throw new Error('Սիմուլյացված ցանցային սխալ · Reverted։ Տվյալները չեն փոխվել։');
-        const current = stateRef.current;
-        if (!current) throw new Error('Տվյալները հասանելի չեն։');
-        const updated = executeCommand(current, snapshot.actor, snapshot.command, {
-          date: new Date().toISOString(),
-          hash,
-        });
-        stateRef.current = updated;
-        setState(updated);
-        setTx({ ...snapshot, phase: 'success', hash });
-        snapshot.onSuccess?.();
-      } catch (error) {
-        const current = stateRef.current;
-        if (current) {
-          const updated: AppState = {
+      void withStateLock(() => {
+        const current = readLatest();
+        let updated: AppState;
+        try {
+          if (fail) throw new Error('Սիմուլյացված ցանցային սխալ · Reverted։ Տվյալները չեն փոխվել։');
+          updated = executeCommand(current, snapshot.actor, snapshot.command, {
+            date: new Date().toISOString(),
+            hash,
+          });
+        } catch (error) {
+          // Failed commands append a receipt, without replacing newer business data.
+          save({
             ...current,
             transactions: [
               {
@@ -167,36 +212,49 @@ export function AppProvider({ children }: { children: ReactNode }) {
               },
               ...current.transactions,
             ],
-          };
-          stateRef.current = updated;
-          setState(updated);
+          });
+          setTx({
+            ...snapshot,
+            phase: 'failed',
+            error: error instanceof Error ? error.message : 'Գործարքը չի կատարվել։',
+            hash,
+          });
+          return;
         }
-        setTx({
-          ...snapshot,
-          phase: 'failed',
-          error: error instanceof Error ? error.message : 'Գործարքը չի կատարվել։',
-          hash,
+        save(updated);
+        setTx({ ...snapshot, phase: 'success', hash });
+        try {
+          snapshot.onSuccess?.();
+        } catch {
+          notify('Փոփոխությունը պահպանված է։ Վերաբացեք բաժինը։');
+        }
+      })
+        .catch((error: unknown) => {
+          setTx({
+            ...snapshot,
+            phase: 'failed',
+            error: error instanceof Error ? error.message : 'Չհաջողվեց պահպանել փոփոխությունը։',
+            hash,
+          });
+        })
+        .finally(() => {
+          busy.current = false;
         });
-      } finally {
-        busy.current = false;
-      }
     }, 1100);
   };
   const reset = async () => {
     if (busy.current) return;
     const seed = await createSeed();
-    stateRef.current = seed;
-    setState(seed);
+    await withStateLock(() => save(seed));
     setActor({ role: 'manufacturer', orgId: 'am-factory', connected: false });
     setTx(null);
-    setNotice('Չորս սցենարները վերականգնված են։');
+    notify('Չորս սցենարները վերականգնված են։', 'success');
   };
   if (!state)
     return (
       <div className="boot">
-        <span className="spinner" />
         <strong>ArmTrace</strong>
-        <p>Պատրաստում ենք աշխատանքային միջավայրը…</p>
+        <Skeleton />
       </div>
     );
   return (
@@ -207,11 +265,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setIdentity,
         connect: () => {
           if (actor.role === 'consumer') {
-            setNotice('Ապրանքի պատմությունը հասանելի է առանց դրամապանակի։');
+            notify('Ապրանքի պատմությունը հասանելի է առանց դրամապանակի։');
             return;
           }
           if (!state.access[actor.orgId]) {
-            setNotice('Այս կազմակերպության մուտքն անջատված է։');
+            notify('Այս կազմակերպության մուտքն անջատված է։', 'error');
             return;
           }
           setActor({ ...actor, connected: true });
@@ -221,19 +279,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
         },
         faucet: () => {
           if (!actor.connected || busy.current) return;
-          setState((current) =>
-            current
-              ? {
-                  ...current,
-                  balances: {
-                    ...current.balances,
-                    [actor.orgId]:
-                      Math.round(((current.balances[actor.orgId] ?? 0) + 1) * 1000) / 1000,
-                  },
-                }
-              : current,
-          );
-          setNotice('+1 MOCK-ETH ավելացվել է ձեր փորձնական հաշվին։');
+          const orgId = actor.orgId;
+          void withStateLock(() => {
+            const current = readLatest();
+            if (!current.access[orgId]) throw new Error('Այս կազմակերպության մուտքն անջատված է։');
+            save({
+              ...current,
+              balances: {
+                ...current.balances,
+                [orgId]: Math.round(((current.balances[orgId] ?? 0) + 1) * 1000) / 1000,
+              },
+            });
+            notify('+1 MOCK-ETH ավելացվել է Ձեր փորձնական հաշվին։', 'success');
+          }).catch((error: Error) => notify(error.message, 'error'));
         },
         tx,
         request,
@@ -242,7 +300,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           if (!busy.current) setTx(null);
         },
         notice,
-        notify: setNotice,
+        noticeTone,
+        notify,
         reset,
       }}
     >
@@ -250,5 +309,4 @@ export function AppProvider({ children }: { children: ReactNode }) {
     </Context.Provider>
   );
 }
-
 export { GAS_FEE };

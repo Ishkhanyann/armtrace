@@ -1,7 +1,7 @@
 import { ExternalLink, FileJson2, MapPin, QrCode } from 'lucide-react';
 import { type Batch, organization, routeFor } from '../domain/model';
 import { dateTime, shortDate } from '../lib/format';
-import { Badge, GarmentArt, Modal } from './UI';
+import { BatchBadge, GarmentArt, Modal } from './UI';
 import { TransferPanel } from '../pages/Operations';
 
 export default function BatchDetails({
@@ -26,7 +26,7 @@ export default function BatchDetails({
           <p>
             {batch.sku} · {batch.color} · {batch.size}
           </p>
-          <Badge status={batch.status} />
+          <BatchBadge batch={batch} />
           <div className="detail-buttons">
             <button className="button secondary small" onClick={onQR}>
               <QrCode size={15} />
@@ -74,10 +74,6 @@ export default function BatchDetails({
               <small>
                 {event.city} · {dateTime(event.date)}
               </small>
-              <details>
-                <summary>Սիմուլյացված գործարքի հեշ</summary>
-                <code className="hash-value">{event.hash}</code>
-              </details>
             </div>
           </div>
         ))}
@@ -85,9 +81,15 @@ export default function BatchDetails({
       <details className="technical-details">
         <summary>
           <FileJson2 size={16} />
-          Digital Product Passport · NFT
+          Տեխնիկական · Digital Product Passport / NFT
         </summary>
         <div className="info-box">Ուսումնական նախատիպ․ իրական NFT չի թողարկվել։</div>
+        {batch.events.map((event) => (
+          <div key={event.id}>
+            <small>{event.title}</small>
+            <code className="hash-value">{event.hash}</code>
+          </div>
+        ))}
         <pre>
           {JSON.stringify(
             {

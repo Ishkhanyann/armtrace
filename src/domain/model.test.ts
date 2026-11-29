@@ -18,6 +18,48 @@ function first(state: AppState) {
   return state.batches.find((b) => b.id === 'AT-2026-001')!;
 }
 
+describe('audit regressions', () => {
+  it('rejects impossible production dates without producing unrestorable saved data', async () => {
+    const state = await createSeed();
+    const batch = first(state);
+    expect(() =>
+      executeCommand(
+        state,
+        sender,
+        {
+          type: 'register',
+          batchId: 'AT-2026-005',
+          expectedHash: batch.document.expectedHash,
+          input: { ...batch, productionDate: '2026-02-31' },
+        },
+        receipt,
+      ),
+    ).toThrow('ամսաթիվը');
+    expect(restoreState(JSON.stringify(state))).not.toBeNull();
+  });
+
+  it('cannot disable the organization responsible for an unfinished batch', async () => {
+    const state = await createSeed();
+    expect(() =>
+      executeCommand(state, admin, { type: 'access', orgId: 'am-factory', active: false }, receipt),
+    ).toThrow();
+    expect(state.access['am-factory']).toBe(true);
+  });
+
+  it('cannot strand a pending transfer by disabling its receiver', async () => {
+    const state = executeCommand(
+      await createSeed(),
+      sender,
+      { type: 'transfer', batchId: 'AT-2026-001' },
+      receipt,
+    );
+    expect(() =>
+      executeCommand(state, admin, { type: 'access', orgId: 'am-cargo', active: false }, receipt),
+    ).toThrow();
+    expect(first(state).transfer?.to).toBe('am-cargo');
+  });
+});
+
 describe('custody commands', () => {
   it('requires two distinct parties before custody and the public route advance', async () => {
     const initial = await createSeed();
@@ -30,6 +72,8 @@ describe('custody commands', () => {
     expect(first(awaiting).custodianId).toBe('am-factory');
     expect(first(awaiting).stage).toBe(0);
     expect(publicPassport(first(awaiting)).milestones).toHaveLength(1);
+    expect(publicPassport(first(awaiting)).status).toBe('awaiting');
+    expect(JSON.stringify(publicPassport(first(awaiting)))).not.toContain('transfer');
     expect(() =>
       executeCommand(awaiting, sender, { type: 'accept', batchId: first(initial).id }, receipt),
     ).toThrow('ստացողը');

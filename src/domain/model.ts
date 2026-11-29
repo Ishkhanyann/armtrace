@@ -13,6 +13,7 @@ export const statusSchema = z.enum([
   'delivered',
 ]);
 export type BatchStatus = z.infer<typeof statusSchema>;
+export type DisplayStatus = BatchStatus | 'awaiting';
 
 export const organizations = [
   { id: 'am-factory', name: 'Արեգ Տեքստիլ', role: 'manufacturer', city: 'Գյումրի', initials: 'ԱՏ' },
@@ -351,6 +352,21 @@ export function canTransfer(batch: Batch) {
   return ['ready', 'in_transit'].includes(batch.status) && !batch.transfer && !!nextStop(batch);
 }
 
+export function displayStatus(batch: Batch): DisplayStatus {
+  return batch.transfer && !batch.note ? 'awaiting' : batch.status;
+}
+
+export function accessBlockReason(state: AppState, orgId: string) {
+  if (organization(orgId).role === 'admin') return 'Վերահսկողի մուտքը չի կարող անջատվել։';
+  const batches = state.batches.filter(
+    (batch) =>
+      (batch.custodianId === orgId && batch.status !== 'delivered') || batch.transfer?.to === orgId,
+  );
+  return batches.length
+    ? `Նախ ավարտեք փոխանցումները՝ ${batches.map((batch) => batch.id).join(', ')}։`
+    : '';
+}
+
 function requireCondition(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
@@ -389,8 +405,7 @@ export function executeCommand(
       'Քանակը պետք է լինի դրական ամբողջ թիվ։',
     );
     requireCondition(
-      /^\d{4}-\d{2}-\d{2}$/.test(input.productionDate) &&
-        !Number.isNaN(Date.parse(input.productionDate)) &&
+      batchSchema.shape.productionDate.safeParse(input.productionDate).success &&
         input.productionDate <= receipt.date.slice(0, 10),
       'Ստուգեք արտադրության ամսաթիվը։',
     );
@@ -430,8 +445,12 @@ export function executeCommand(
       actor.role === 'admin' && organization(command.orgId).role !== 'admin',
       'Միայն վերահսկողը կարող է փոխել մասնակիցների մուտքը։',
     );
+    requireCondition(
+      command.active || !accessBlockReason(state, command.orgId),
+      accessBlockReason(state, command.orgId),
+    );
     next.access[command.orgId] = command.active;
-    title = command.active ? 'Մասնակցի մուտքը միացված է' : 'Մասնակցի մուտքն անջատված է';
+    title = `${organization(command.orgId).name} · ${command.active ? 'Մուտքը միացված է' : 'Մուտքն անջատված է'}`;
   } else {
     const batch = next.batches.find((item) => item.id === command.batchId);
     requireCondition(batch, 'Խմբաքանակը չի գտնվել։');
@@ -560,7 +579,7 @@ export function publicPassport(batch: Batch) {
     productionDate: batch.productionDate,
     manufacturer: organization(batch.manufacturerId).name,
     origin: route.stops[0].country,
-    status: batch.status,
+    status: displayStatus(batch),
     route: route.stops.map((stop, index) => ({
       city: stop.city,
       country: stop.country,

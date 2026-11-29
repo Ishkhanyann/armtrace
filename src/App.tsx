@@ -1,19 +1,17 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useRef, useState } from 'react';
 import {
   Activity as ActivityIcon,
   ArrowRight,
   Bell,
   Box,
-  ChevronDown,
   CircleHelp,
   FileCheck2,
   Globe2,
   LayoutDashboard,
-  LogOut,
+  Eye,
   Menu,
   Package,
   Plus,
-  QrCode,
   RotateCcw,
   ScanLine,
   ShieldCheck,
@@ -23,8 +21,9 @@ import {
 } from 'lucide-react';
 import { useApp } from './store';
 import { type Role, organization, organizations } from './domain/model';
-import { dateTime, roleLabels } from './lib/format';
-import { Modal } from './components/UI';
+import { activityEntries, dateTime, roleLabels } from './lib/format';
+import { attentionItems } from './lib/attention';
+import { ActionBar, Button, ConfirmDialog, Modal, PageHeading, Toast } from './components/UI';
 import { QRModal, ScannerModal } from './components/QRTools';
 import { TransactionModal, WalletControl } from './components/Wallet';
 import { BatchTable } from './components/BatchTable';
@@ -35,52 +34,32 @@ import Passport from './pages/Passport';
 import Activity from './pages/Activity';
 
 const navigation = [
-  {
-    id: 'overview',
-    label: 'Ընդհանուր պատկեր',
-    icon: LayoutDashboard,
-    description: 'Ձեր մատակարարման շղթան՝ մեկ հայացքով։',
-  },
-  {
-    id: 'batches',
-    label: 'Խմբաքանակներ',
-    icon: Box,
-    description: 'Կառավարեք ապրանքները և հետևեք յուրաքանչյուր խմբաքանակի։',
-  },
-  {
-    id: 'routes',
-    label: 'Երթուղիներ',
-    icon: Globe2,
-    description: 'Միջազգային ճանապարհները և ընթացիկ տեղադրությունները։',
-  },
-  {
-    id: 'transfers',
-    label: 'Փոխանցումներ',
-    icon: Truck,
-    description: 'Ապահով և ստուգելի փոխանցումներ՝ երկու ստորագրությամբ։',
-  },
-  {
-    id: 'documents',
-    label: 'Փաստաթղթեր',
-    icon: FileCheck2,
-    description: 'Ստուգեք փաստաթղթերի ամբողջականությունը և լուծեք խնդիրները։',
-  },
-  {
-    id: 'activity',
-    label: 'Իրադարձություններ',
-    icon: ActivityIcon,
-    description: 'Մատակարարման ամբողջ պատմությունը՝ առանց կորած քայլերի։',
-  },
-  {
-    id: 'participants',
-    label: 'Մասնակիցներ',
-    icon: Users,
-    description: 'Կառավարեք ցանցի մասնակիցների հասանելիությունը։',
-  },
+  { id: 'overview', label: 'Ընդհանուր պատկեր', icon: LayoutDashboard },
+  { id: 'batches', label: 'Խմբաքանակներ', icon: Box },
+  { id: 'routes', label: 'Երթուղիներ', icon: Globe2 },
+  { id: 'transfers', label: 'Փոխանցումներ', icon: Truck },
+  { id: 'documents', label: 'Փաստաթղթեր', icon: FileCheck2 },
+  { id: 'activity', label: 'Իրադարձություններ', icon: ActivityIcon },
+  { id: 'participants', label: 'Մասնակիցներ', icon: Users },
 ];
 
+const notificationStorageKey = 'armtrace-read-notifications';
+function readNotificationKeys(): Record<string, string[]> {
+  try {
+    const saved: unknown = JSON.parse(sessionStorage.getItem(notificationStorageKey) ?? '{}');
+    if (!saved || typeof saved !== 'object') return {};
+    return Object.fromEntries(
+      Object.entries(saved).filter(
+        ([, value]) => Array.isArray(value) && value.every((key) => typeof key === 'string'),
+      ),
+    );
+  } catch {
+    return {};
+  }
+}
+
 export default function App() {
-  const { state, actor, setIdentity, notice, notify, reset, tx } = useApp();
+  const { state, actor, setIdentity, notice, noticeTone, notify, reset, tx } = useApp();
   const [hash, setHash] = useState(location.hash);
   const [selectedId, setSelectedId] = useState(state.batches[0].id);
   const [detailsId, setDetailsId] = useState<string | null>(null);
@@ -90,12 +69,25 @@ export default function App() {
   const [resetting, setResetting] = useState(false);
   const [help, setHelp] = useState(false);
   const [notifications, setNotifications] = useState(false);
+  const [readFeed, setReadFeed] = useState(readNotificationKeys);
   const [mobile, setMobile] = useState(false);
+  const navRef = useRef<HTMLElement>(null);
+  const menuRef = useRef<HTMLButtonElement>(null);
+  const bellRef = useRef<HTMLButtonElement>(null);
+  const notificationRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(notificationStorageKey, JSON.stringify(readFeed));
+    } catch {
+      /* Read markers are optional session data. */
+    }
+  }, [readFeed]);
   useEffect(() => {
     const update = () => {
       setHash(location.hash);
       setMobile(false);
       setDetailsId(null);
+      setNotifications(false);
     };
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);
@@ -105,6 +97,57 @@ export default function App() {
     else if (!hash.startsWith('#/passport/') && actor.role === 'consumer')
       setIdentity('manufacturer');
   }, [hash, actor.role, setIdentity, tx?.phase]);
+  useEffect(() => {
+    if (!mobile) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    navRef.current?.querySelector<HTMLElement>('a')?.focus();
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobile(false);
+      if (event.key !== 'Tab') return;
+      const nodes = navRef.current?.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled])',
+      );
+      if (!nodes?.length) return;
+      const first = nodes[0],
+        last = nodes[nodes.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', key);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', key);
+      menuRef.current?.focus();
+    };
+  }, [mobile]);
+  useEffect(() => {
+    if (!notifications) return;
+    const close = (event: PointerEvent) => {
+      if (
+        !notificationRef.current?.contains(event.target as Node) &&
+        !bellRef.current?.contains(event.target as Node)
+      )
+        setNotifications(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setNotifications(false);
+        bellRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [notifications]);
   const page = hash.replace('#/', '').split('/')[0] || 'overview';
   const current = navigation.find((item) => item.id === page) ?? navigation[0];
   const batch = state.batches.find((item) => item.id === selectedId) ?? state.batches[0];
@@ -121,28 +164,42 @@ export default function App() {
     setHash(`#${target}`);
     setIdentity(role);
     location.hash = target;
+    setRegister(false);
+    setNotifications(false);
   };
   const openDetails = (id: string) => {
     setSelectedId(id);
     setDetailsId(id);
   };
+  const onAction = (id: string, target: 'documents' | 'transfers') => {
+    setSelectedId(id);
+    location.hash = `/${target}`;
+  };
   const onFound = (id: string) => {
-    if (!state.batches.some((b) => b.id === id)) {
-      notify('Այս համարով խմբաքանակ չի գտնվել։');
+    if (!state.batches.some((item) => item.id === id)) {
+      notify('Այս համարով խմբաքանակ չի գտնվել։', 'error');
       return;
     }
     setScanner(false);
     setSelectedId(id);
-    if (isPublic) location.hash = `/passport/${id}`;
-    else {
-      location.hash = '/transfers';
-      setDetailsId(null);
-    }
+    location.hash = isPublic ? `/passport/${id}` : '/transfers';
+    setDetailsId(null);
   };
-  const latest = state.batches
-    .flatMap((b) => b.events.map((e) => ({ ...e, batchId: b.id })))
-    .sort((a, b) => b.date.localeCompare(a.date))
+  const tasks = attentionItems(state, actor);
+  const relatedBatches = new Set(
+    state.batches
+      .filter(
+        (item) =>
+          item.manufacturerId === actor.orgId ||
+          item.custodianId === actor.orgId ||
+          item.transfer?.to === actor.orgId,
+      )
+      .map((item) => item.id),
+  );
+  const latest = activityEntries(state)
+    .filter((event) => actor.role === 'admin' || relatedBatches.has(event.batchId))
     .slice(0, 4);
+  const unread = tasks.some((task) => !readFeed[actor.orgId]?.includes(task.key));
   return (
     <div className={isPublic ? 'app consumer-app' : 'app'}>
       {!isPublic && (
@@ -151,14 +208,13 @@ export default function App() {
             className={`sidebar-shade ${mobile ? 'visible' : ''}`}
             onClick={() => setMobile(false)}
           />
-          <aside className={`sidebar ${mobile ? 'open' : ''}`}>
+          <aside ref={navRef} className={`sidebar ${mobile ? 'open' : ''}`} aria-label="Նավարկում">
             <a href="#/overview" className="brand">
               <span>
                 <Package size={26} strokeWidth={1.8} />
               </span>
               <div>
                 arm<span>trace</span>
-                <small>ՀԱԳՈՒՍՏԻ ՃԱՆԱՊԱՐՀԸ</small>
               </div>
             </a>
             <button
@@ -168,17 +224,6 @@ export default function App() {
             >
               <X size={20} />
             </button>
-            <div className="workspace-picker">
-              <span className="workspace-icon">
-                <Box size={19} />
-              </span>
-              <div>
-                <strong>Աշխատանքային միջավայր</strong>
-                <small>Մատակարարման կառավարում</small>
-              </div>
-              <ChevronDown size={15} />
-            </div>
-            <span className="nav-section-label">ԳԼԽԱՎՈՐ ՄԵՆՅՈՒ</span>
             <nav aria-label="Գլխավոր ընտրացանկ">
               {navigation
                 .filter((item) => item.id !== 'participants' || actor.role === 'admin')
@@ -191,25 +236,27 @@ export default function App() {
                   >
                     <Icon size={19} strokeWidth={1.7} />
                     <span>{label}</span>
-                    {id === 'batches' && <small>{state.batches.length}</small>}
                   </a>
                 ))}
             </nav>
             <div className="sidebar-bottom">
-              <div className="demo-panel">
-                <span className="eyebrow">
-                  <span className="network-dot" />
-                  DEMO ՄԻՋԱՎԱՅՐ
-                </span>
-                <p>Չորս երթուղի։ Տարբեր իրավիճակներ։ Մեկ համակարգ։</p>
-                <button onClick={() => setResetting(true)}>
-                  <RotateCcw size={14} />
-                  Վերականգնել սցենարները
-                </button>
-              </div>
-              <button className="help-button" onClick={() => setHelp(true)}>
+              <button
+                onClick={() => {
+                  setMobile(false);
+                  setHelp(true);
+                }}
+              >
                 <CircleHelp size={18} />
-                Ցուցադրության ուղեցույց <ArrowRight size={15} />
+                Ցուցադրության ուղեցույց
+              </button>
+              <button
+                onClick={() => {
+                  setMobile(false);
+                  setResetting(true);
+                }}
+              >
+                <RotateCcw size={16} />
+                Վերականգնել սցենարները
               </button>
               <div className="sidebar-profile">
                 <span className="avatar">{organization(actor.orgId).initials}</span>
@@ -223,7 +270,7 @@ export default function App() {
                   aria-label="Դիտել որպես սպառող"
                   onClick={() => roleChange('consumer')}
                 >
-                  <LogOut size={17} />
+                  <Eye size={17} />
                 </button>
               </div>
             </div>
@@ -244,17 +291,14 @@ export default function App() {
           ) : (
             <>
               <button
+                ref={menuRef}
                 className="icon-button mobile-menu"
                 aria-label="Բացել ընտրացանկը"
+                aria-expanded={mobile}
                 onClick={() => setMobile(true)}
               >
                 <Menu size={22} />
               </button>
-              <div className="breadcrumb">
-                <span>Աշխատանքային վահանակ</span>
-                <ChevronDown size={12} />
-                <strong>{current.label}</strong>
-              </div>
             </>
           )}
           <div className="topbar-actions">
@@ -266,60 +310,79 @@ export default function App() {
                 Աշխատանքային միջավայր
               </button>
             ) : (
-              <>
-                <span className="network-label">
-                  <span className="network-dot" />
-                  Demo Network
-                </span>
-                <div className="notification-wrap">
-                  <button
-                    className="icon-button notification-button"
-                    aria-label="Ծանուցումներ"
-                    onClick={() => setNotifications(!notifications)}
-                  >
-                    <Bell size={19} />
-                    <i />
-                  </button>
-                  {notifications && (
-                    <div className="notification-panel">
-                      <strong>Վերջին իրադարձությունները</strong>
-                      {latest.map((e) => (
+              <div className="notification-wrap">
+                <button
+                  ref={bellRef}
+                  className="icon-button notification-button"
+                  aria-label="Ծանուցումներ"
+                  aria-expanded={notifications}
+                  onClick={() => {
+                    setNotifications(!notifications);
+                    setReadFeed((value) => ({
+                      ...value,
+                      [actor.orgId]: tasks.map((task) => task.key),
+                    }));
+                  }}
+                >
+                  <Bell size={19} />
+                  {unread && <i />}
+                </button>
+                {notifications && (
+                  <div ref={notificationRef} className="notification-panel">
+                    <strong>Ձեր անելիքները</strong>
+                    {tasks.length ? (
+                      tasks.map((task) => (
                         <button
-                          key={e.id}
+                          key={task.key}
                           onClick={() => {
-                            openDetails(e.batchId);
+                            onAction(task.batchId, task.page);
                             setNotifications(false);
                           }}
                         >
-                          <span>{e.title}</span>
-                          <small>
-                            {e.batchId} · {dateTime(e.date)}
-                          </small>
+                          <span>{task.title}</span>
+                          <small>{task.detail}</small>
                         </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </>
+                      ))
+                    ) : (
+                      <p className="operation-hint">Այս պահին անելիքներ չկան։</p>
+                    )}
+                    {latest.length > 0 && (
+                      <details className="notification-history">
+                        <summary>Վերջին իրադարձությունները</summary>
+                        {latest.map((event) => (
+                          <button
+                            key={event.id}
+                            onClick={() => {
+                              if (event.batchId !== '—') openDetails(event.batchId);
+                              else location.hash = '/participants';
+                              setNotifications(false);
+                            }}
+                          >
+                            <span>{event.title}</span>
+                            <small>
+                              {event.batchId !== '—' ? `${event.batchId} · ` : ''}
+                              {dateTime(event.date)}
+                            </small>
+                          </button>
+                        ))}
+                      </details>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
             <WalletControl publicView={isPublic} />
           </div>
         </header>
         {isPublic ? (
           <>
-            <div className="consumer-tools">
-              <span>Ապրանքի պատմություն</span>
-              <button className="text-button" onClick={() => setScanner(true)}>
-                <ScanLine size={16} />
-                Սկանավորել այլ QR
-              </button>
-            </div>
             <Passport
-              batch={state.batches.find((b) => b.id === passportId)}
+              batch={state.batches.find((item) => item.id === passportId)}
               missingId={passportId}
               onLookup={(id) => {
                 location.hash = `/passport/${id}`;
               }}
+              onScan={() => setScanner(true)}
             />
           </>
         ) : (
@@ -332,7 +395,7 @@ export default function App() {
               <select
                 aria-label="Ցուցադրական դեր"
                 value={actor.role}
-                onChange={(e) => roleChange(e.target.value as Role)}
+                onChange={(event) => roleChange(event.target.value as Role)}
                 disabled={tx?.phase === 'pending'}
               >
                 {Object.entries(roleLabels).map(([role, label]) => (
@@ -341,11 +404,14 @@ export default function App() {
                   </option>
                 ))}
               </select>
-              <span className="identity-divider" />
               <select
                 aria-label="Կազմակերպություն"
                 value={actor.orgId}
-                onChange={(e) => setIdentity(actor.role, e.target.value)}
+                disabled={tx?.phase === 'pending'}
+                onChange={(event) => {
+                  setIdentity(actor.role, event.target.value);
+                  setRegister(false);
+                }}
               >
                 {organizations
                   .filter((org) => org.role === actor.role)
@@ -355,42 +421,47 @@ export default function App() {
                     </option>
                   ))}
               </select>
-              <span className="identity-note">
-                {state.access[actor.orgId]
-                  ? 'Փորձարկեք տարբեր մասնակիցների գործողությունները'
-                  : 'Այս կազմակերպության մուտքն անջատված է'}
-              </span>
+              {!state.access[actor.orgId] && (
+                <span className="identity-note">Այս կազմակերպության մուտքն անջատված է</span>
+              )}
             </div>
             <main className="dashboard-main">
-              <div className="page-title">
-                <div>
-                  <div className="page-overline">ARMTRACE / {new Date().getFullYear()}</div>
-                  <h1>{current.label}</h1>
-                  <p>{current.description}</p>
-                </div>
-                <div className="page-actions">
-                  <button className="button secondary" onClick={() => setScanner(true)}>
-                    <ScanLine size={17} />
-                    Սկանավորել QR
-                  </button>
-                  {actor.role === 'manufacturer' && (
-                    <button className="button primary" onClick={() => setRegister(true)}>
-                      <Plus size={18} />
-                      Նոր խմբաքանակ
-                    </button>
+              <PageHeading title={current.label}>
+                {['batches', 'transfers', 'routes'].includes(current.id) &&
+                  !(current.id === 'batches' && actor.role === 'logistics') && (
+                    <Button onClick={() => setScanner(true)}>
+                      <ScanLine size={17} />
+                      Սկանավորել QR
+                    </Button>
                   )}
-                </div>
-              </div>
+              </PageHeading>
               {current.id === 'overview' && (
-                <Overview
-                  batch={batch}
-                  onSelect={setSelectedId}
-                  onDetails={openDetails}
-                  onQR={setQrId}
-                />
+                <Overview onDetails={openDetails} onAction={onAction} />
               )}
               {current.id === 'batches' && (
-                <BatchTable batches={state.batches} onDetails={openDetails} onQR={setQrId} />
+                <>
+                  {actor.role === 'manufacturer' && (
+                    <ActionBar>
+                      <Button
+                        variant="primary"
+                        disabled={!state.access[actor.orgId]}
+                        onClick={() => setRegister(true)}
+                      >
+                        <Plus size={18} />
+                        Նոր խմբաքանակ
+                      </Button>
+                    </ActionBar>
+                  )}
+                  {actor.role === 'logistics' && (
+                    <ActionBar>
+                      <Button variant="primary" onClick={() => setScanner(true)}>
+                        <ScanLine size={18} />
+                        Սկանավորել QR
+                      </Button>
+                    </ActionBar>
+                  )}
+                  <BatchTable batches={state.batches} onDetails={openDetails} onQR={setQrId} />
+                </>
               )}
               {current.id === 'routes' && <RoutePage batch={batch} onSelect={setSelectedId} />}
               {current.id === 'transfers' && <Transfers batch={batch} onSelect={setSelectedId} />}
@@ -403,16 +474,9 @@ export default function App() {
                   <Participants />
                 ) : (
                   <div className="card padded">
-                    <LockNotice />
+                    <p>Այս բաժինը հասանելի է վերահսկողին։</p>
                   </div>
                 ))}
-              <footer className="dashboard-footer">
-                <span>© {new Date().getFullYear()} ArmTrace</span>
-                <span>
-                  <span className="network-dot" />
-                  Ուսումնական սիմուլյացիա · Տվյալները պահվում են այս դիտարկիչում
-                </span>
-              </footer>
             </main>
           </>
         )}
@@ -427,41 +491,40 @@ export default function App() {
           }}
         />
       )}
-      {qrId && <QRModal batchId={qrId} onClose={() => setQrId(null)} />}
+      {qrId && !tx && <QRModal batchId={qrId} onClose={() => setQrId(null)} />}
       {scanner && <ScannerModal onClose={() => setScanner(false)} onFound={onFound} />}
-      {register && !tx && (
+      {register && (
         <RegisterModal
+          key={actor.orgId}
           onClose={() => setRegister(false)}
-          onCreated={() => {
+          onCreated={(id) => {
+            setRegister(false);
+            setSelectedId(id);
             location.hash = '/batches';
-            setQrId(null);
+            setQrId(id);
           }}
         />
       )}
       {resetting && (
-        <Modal title="Վերականգնել ցուցադրությունը" onClose={() => setResetting(false)}>
-          <p className="muted">
-            Ձեր ավելացրած խմբաքանակներն ու փոփոխությունները կջնջվեն այս դիտարկիչից։ Կվերականգնվեն
-            չորս սկզբնական սցենարները։
-          </p>
-          <div className="button-row">
-            <button className="button secondary" onClick={() => setResetting(false)}>
-              Չեղարկել
-            </button>
-            <button
-              className="button danger"
-              onClick={() => {
-                void reset().then(() => {
-                  setSelectedId('AT-2026-001');
-                  location.hash = '/overview';
-                });
+        <ConfirmDialog
+          title="Վերականգնել ցուցադրությունը"
+          confirmLabel="Վերականգնել"
+          onClose={() => setResetting(false)}
+          onConfirm={() => {
+            void reset()
+              .then(() => {
+                setSelectedId('AT-2026-001');
+                location.hash = '/overview';
                 setResetting(false);
-              }}
-            >
-              Վերականգնել
-            </button>
-          </div>
-        </Modal>
+              })
+              .catch(() => notify('Չհաջողվեց վերականգնել սցենարները։', 'error'));
+          }}
+        >
+          <p>
+            Ձեր ավելացրած խմբաքանակներն ու փոփոխությունները կջնջվեն այս դիտարկիչից և մյուս բաց
+            ներդիրներից։ Կվերականգնվեն չորս սկզբնական սցենարները։
+          </p>
+        </ConfirmDialog>
       )}
       {help && (
         <Modal title="Ցուցադրության ուղեցույց" onClose={() => setHelp(false)}>
@@ -471,52 +534,27 @@ export default function App() {
               Connect Wallet։
             </p>
             <p>
-              <strong>2. Փորձեք առաջին փոխանցումը</strong>Բացեք «Փոխանցումներ», ստորագրեք որպես
-              արտադրող, անցեք ստացողին և հաստատեք ընդունումը։
+              <strong>2. Փորձեք փոխանցումը</strong>Ուղարկողը ստորագրում է։ Ստացողը ստուգում և
+              հաստատում է ընդունումը։ Միայն երկրորդ ստորագրությունից հետո է փոխվում պատասխանատուն։
             </p>
             <p>
-              <strong>3. Լուծեք երեք խնդիրները</strong>Ընտրեք վերահսկողի դերը։ Փաստաթղթերի էջում
-              ստուգեք բնօրինակները և փակեք խնդիրները։
+              <strong>3. Լուծեք խնդիրները</strong>Վերահսկողը ստուգում է փաստաթղթերն ու գրանցում
+              լուծումը։
             </p>
             <p>
-              <strong>4. Դիտեք գնորդի աչքերով</strong>Բացեք QR կոդը կամ ապրանքի անձնագիրը։ Սպառողը
-              տեսնում է միայն ամենակարևորը։
+              <strong>4. Դիտեք գնորդի աչքերով</strong>Բացեք QR կոդը կամ ապրանքի անձնագիրը։
             </p>
           </div>
-          <div className="info-box">
-            Բոլոր կազմակերպությունները, գործարքներն ու միջադեպերը ցուցադրական են։
-          </div>
-          <button className="button primary full" onClick={() => setHelp(false)}>
-            Սկսել ցուցադրությունը
-          </button>
+          <p className="info-box">
+            Բոլոր կազմակերպությունները, գործարքներն ու տեղադրությունները ցուցադրական են։
+          </p>
+          <Button variant="primary" className="full" onClick={() => setHelp(false)}>
+            Պատրաստ է <ArrowRight size={16} />
+          </Button>
         </Modal>
       )}
       {!isPublic && <TransactionModal />}
-      {notice && (
-        <div className="toast" role="status">
-          <CheckCircleIcon />
-          <span>{notice}</span>
-          <button className="icon-button" aria-label="Փակել ծանուցումը" onClick={() => notify('')}>
-            <X size={15} />
-          </button>
-        </div>
-      )}
+      {notice && <Toast message={notice} tone={noticeTone} onClose={() => notify('')} />}
     </div>
-  );
-}
-function LockNotice() {
-  return (
-    <>
-      <ShieldCheck size={28} />
-      <h2>Այս բաժինը հասանելի է վերահսկողին։</h2>
-      <p>Փոխեք ցուցադրական դերը՝ մասնակիցներին կառավարելու համար։</p>
-    </>
-  );
-}
-function CheckCircleIcon() {
-  return (
-    <span className="toast-icon">
-      <QrCode size={17} />
-    </span>
   );
 }

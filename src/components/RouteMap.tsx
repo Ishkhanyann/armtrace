@@ -27,9 +27,18 @@ export default function RouteMap({ batch, compact = false }: { batch: Batch; com
       layer.addTo(map);
     }
     const points: L.LatLngTuple[] = route.stops.map((stop) => [stop.lat, stop.lng]);
-    L.polyline(points, { color: '#93a5ba', weight: 3, dashArray: '7 8', opacity: 0.8 }).addTo(map);
+    const colors = getComputedStyle(document.documentElement);
+    L.polyline(points, {
+      color: colors.getPropertyValue('--muted').trim(),
+      weight: 3,
+      dashArray: '7 8',
+      opacity: 0.8,
+    }).addTo(map);
     if (batch.stage > 0)
-      L.polyline(points.slice(0, batch.stage + 1), { color: '#2672ef', weight: 4 }).addTo(map);
+      L.polyline(points.slice(0, batch.stage + 1), {
+        color: colors.getPropertyValue('--blue').trim(),
+        weight: 4,
+      }).addTo(map);
     route.stops.forEach((stop, index) => {
       const current = index === batch.stage;
       const icon = L.divIcon({
@@ -64,9 +73,12 @@ export default function RouteMap({ batch, compact = false }: { batch: Batch; com
         className="leaflet-container-slot"
         aria-label={`Երթուղու քարտեզ․ ${route.name}`}
       />
-      <span className="map-caption">
-        <MapPin size={13} /> {offline || !tiles ? 'Սխեմատիկ երթուղի' : 'Երթուղու քարտեզ'}
-      </span>
+      {(offline || !tiles) && (
+        <span className="map-caption">
+          <MapPin size={13} />
+          Սխեմատիկ երթուղի
+        </span>
+      )}
       <button
         className="map-layers"
         onClick={() => setTiles((value) => !value)}
@@ -75,7 +87,6 @@ export default function RouteMap({ batch, compact = false }: { batch: Batch; com
       >
         <Layers size={17} />
       </button>
-      <span className="map-footnote">Ցուցադրական տեղադրություններ</span>
     </div>
   );
 }

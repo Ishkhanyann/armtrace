@@ -56,6 +56,9 @@ Phase 1 is an interactive frontend simulation. A database, real smart contracts 
 
 - [Requirements and open decisions](docs/requirements.md)
 - [Frontend specification](docs/frontend-spec.md)
+- [UI audit and approved decisions](docs/ui-audit.md)
+- [UI design system](docs/ui-design-system.md)
+- [UI redesign and verification](docs/ui-redesign.md)
 - [Defense demonstration guide / Ցուցադրության ուղեցույց](docs/demo-guide.md)
 - [Domain vocabulary](GLOSSARY.md)
 - [Implementation task](https://github.com/Ishkhanyann/armtrace/issues/1)
@@ -75,6 +78,10 @@ The map uses [Leaflet](https://leafletjs.com/reference.html) and attributed Open
 QR camera access requires browser permission and localhost or HTTPS. Image upload and manual Batch ID lookup are available as alternatives. A QR contains the current site's address: a localhost QR works on the same computer. Opening it on another device requires hosting the built application at an address reachable by that device.
 
 Data survives a reload. Use **Վերականգնել սցենարները** in the sidebar to reset the demonstration after confirmation. Clearing browser data also resets the simulation.
+
+Open tabs synchronize stored records. In browsers supporting Web Locks, writes are serialized and read the latest saved state before applying a change. Access cannot be disabled for an organization responsible for an unfinished batch or receiving a pending handover.
+
+Browser checks use port 5180 by default (`ARMTRACE_PORT` overrides it). Visual checks write screenshots for 360, 390, 768, 1280 and 1440 px to `.artifacts/ui-redesign/`.
 
 ## Main source files
 

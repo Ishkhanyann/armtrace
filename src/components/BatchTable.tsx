@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { ArrowUpRight, ChevronRight, QrCode, Search, SlidersHorizontal } from 'lucide-react';
-import { type Batch, type BatchStatus, organization, routeFor } from '../domain/model';
+import { QrCode, Search, SlidersHorizontal } from 'lucide-react';
+import { type Batch, displayStatus, organization, routeFor } from '../domain/model';
 import { dateTime, statusLabels } from '../lib/format';
-import { Badge, Empty, GarmentArt } from './UI';
+import { BatchBadge, Button, Empty, GarmentArt } from './UI';
 
 export function BatchTable({
   batches,
@@ -22,25 +22,11 @@ export function BatchTable({
       `${b.name} ${b.id} ${b.sku} ${routeFor(b.routeId).countries}`
         .toLocaleLowerCase()
         .includes(query.toLocaleLowerCase()) &&
-      (status === 'all' || b.status === status),
+      (status === 'all' || displayStatus(b) === status),
   );
   return (
     <section className="card batches-card">
-      <div className="card-heading">
-        <div>
-          <h2>
-            {compact ? 'Վերջին խմբաքանակները' : 'Բոլոր խմբաքանակները'}{' '}
-            <span className="count-chip">{batches.length}</span>
-          </h2>
-          {!compact && <p>Որոնեք, ստուգեք և կառավարեք հագուստի շարժը։</p>}
-        </div>
-        {compact && (
-          <a className="text-button" href="#/batches">
-            Տեսնել բոլորը <ArrowUpRight size={15} />
-          </a>
-        )}
-      </div>
-      <div className="table-toolbar">
+      <div className="table-toolbar batch-toolbar">
         <label className="search-input">
           <Search size={17} />
           <input
@@ -67,7 +53,7 @@ export function BatchTable({
         </label>
       </div>
       <div className="table-scroll">
-        <table>
+        <table className="responsive-table">
           <thead>
             <tr>
               <th>Ապրանք / Batch ID</th>
@@ -82,9 +68,23 @@ export function BatchTable({
           </thead>
           <tbody>
             {filtered.map((batch) => (
-              <tr key={batch.id}>
-                <td>
-                  <button className="product-cell" onClick={() => onDetails(batch.id)}>
+              <tr
+                key={batch.id}
+                className="batch-row"
+                onClick={(event) => {
+                  if (
+                    !(event.target as HTMLElement).closest('button, a') &&
+                    !window.getSelection()?.toString()
+                  )
+                    onDetails(batch.id);
+                }}
+              >
+                <td className="row-main-cell">
+                  <button
+                    className="product-cell"
+                    aria-label={`${batch.id} մանրամասներ`}
+                    onClick={() => onDetails(batch.id)}
+                  >
                     <span className={`product-thumb ${batch.garment}`}>
                       <GarmentArt type={batch.garment} />
                     </span>
@@ -94,25 +94,22 @@ export function BatchTable({
                     </span>
                   </button>
                 </td>
-                <td>
+                <td data-label="Երթուղի" className="batch-route-cell">
                   <div className="route-cell">
                     <strong>{routeFor(batch.routeId).name}</strong>
-                    <small>
-                      {batch.quantity} հատ · {batch.size} · {batch.color}
-                    </small>
                   </div>
                 </td>
                 <td>
-                  <Badge status={batch.status as BatchStatus} />
+                  <BatchBadge batch={batch} />
                 </td>
-                <td>
+                <td data-label="Պատասխանատու">
                   <span className="org-cell">
                     <i />
                     {organization(batch.custodianId).name}
                   </span>
                 </td>
                 {!compact && <td className="date-cell">{dateTime(batch.events.at(-1)!.date)}</td>}
-                <td>
+                <td className="row-action-cell">
                   <div className="row-actions">
                     <button
                       className="icon-button"
@@ -120,13 +117,6 @@ export function BatchTable({
                       onClick={() => onQR(batch.id)}
                     >
                       <QrCode size={17} />
-                    </button>
-                    <button
-                      className="icon-button"
-                      aria-label={`${batch.id} մանրամասներ`}
-                      onClick={() => onDetails(batch.id)}
-                    >
-                      <ChevronRight size={18} />
                     </button>
                   </div>
                 </td>
@@ -136,12 +126,22 @@ export function BatchTable({
         </table>
       </div>
       {filtered.length === 0 && (
-        <Empty title="Խմբաքանակ չի գտնվել">Փոխեք որոնման բառը կամ կարգավիճակը։</Empty>
+        <Empty title="Խմբաքանակ չի գտնվել">
+          <Button
+            onClick={() => {
+              setQuery('');
+              setStatus('all');
+            }}
+          >
+            Մաքրել զտիչները
+          </Button>
+        </Empty>
       )}
-      <div className="table-footer">
-        Ցուցադրված է {filtered.length} / {batches.length} խմբաքանակ{' '}
-        <span>Մեկ QR կոդ՝ մեկ խմբաքանակի համար</span>
-      </div>
+      {(query !== '' || status !== 'all') && (
+        <div className="table-footer">
+          Ցուցադրված է {filtered.length} / {batches.length} խմբաքանակ{' '}
+        </div>
+      )}
     </section>
   );
 }

@@ -1,14 +1,150 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
-import { X } from 'lucide-react';
-import type { BatchStatus, Garment } from '../domain/model';
+import { useEffect, useId, useRef, type ReactNode, type ButtonHTMLAttributes } from 'react';
+import { CheckCircle2, AlertCircle, Copy, Info, X } from 'lucide-react';
+import { displayStatus, type Batch, type DisplayStatus, type Garment } from '../domain/model';
 import { statusLabels } from '../lib/format';
 
-export function Badge({ status }: { status: BatchStatus }) {
+const modalStack: string[] = [];
+let originalBodyOverflow = '';
+
+export function Badge({ status }: { status: DisplayStatus }) {
   return (
     <span className={`badge ${status}`}>
       <i />
       {statusLabels[status]}
     </span>
+  );
+}
+
+export function BatchBadge({ batch }: { batch: Batch }) {
+  return <Badge status={displayStatus(batch)} />;
+}
+
+export function Button({
+  variant = 'secondary',
+  className = '',
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: 'primary' | 'secondary' | 'danger' | 'danger-outline';
+}) {
+  return <button type="button" className={`button ${variant} ${className}`} {...props} />;
+}
+
+export function CopyButton({
+  value,
+  label,
+  onResult,
+}: {
+  value: string;
+  label: string;
+  onResult: (copied: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="icon-button"
+      aria-label={label}
+      title={label}
+      onClick={() => {
+        void (async () => {
+          try {
+            if (!navigator.clipboard) throw new Error('Clipboard unavailable');
+            await navigator.clipboard.writeText(value);
+            onResult(true);
+          } catch {
+            onResult(false);
+          }
+        })();
+      }}
+    >
+      <Copy size={16} />
+    </button>
+  );
+}
+
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="field">
+      {label}
+      {children}
+    </label>
+  );
+}
+
+export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <section className={`card padded ${className}`}>{children}</section>;
+}
+
+export function PageHeading({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="page-title">
+      <h1>{title}</h1>
+      {children && <div className="page-actions">{children}</div>}
+    </div>
+  );
+}
+
+export function ActionBar({ children }: { children: ReactNode }) {
+  return <div className="action-bar">{children}</div>;
+}
+
+export function RowList({ children }: { children: ReactNode }) {
+  return <div className="row-list">{children}</div>;
+}
+
+export function Skeleton({ label = 'Տվյալները պատրաստվում են' }: { label?: string }) {
+  return (
+    <div className="skeleton-group" role="status" aria-label={label}>
+      <span className="skeleton" />
+      <span className="skeleton" />
+      <span className="skeleton" />
+    </div>
+  );
+}
+
+export function Toast({
+  message,
+  tone,
+  onClose,
+}: {
+  message: string;
+  tone: 'success' | 'error' | 'info';
+  onClose: () => void;
+}) {
+  const Icon = tone === 'success' ? CheckCircle2 : tone === 'error' ? AlertCircle : Info;
+  return (
+    <div className={`toast ${tone}`} role={tone === 'error' ? 'alert' : 'status'}>
+      <Icon size={20} />
+      <span>{message}</span>
+      <button className="icon-button" aria-label="Փակել ծանուցումը" onClick={onClose}>
+        <X size={18} />
+      </button>
+    </div>
+  );
+}
+
+export function ConfirmDialog({
+  title,
+  children,
+  confirmLabel,
+  onClose,
+  onConfirm,
+}: {
+  title: string;
+  children: ReactNode;
+  confirmLabel: string;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <Modal title={title} onClose={onClose}>
+      <div className="confirmation-copy">{children}</div>
+      <div className="button-row">
+        <Button onClick={onClose}>Չեղարկել</Button>
+        <Button variant="danger" onClick={onConfirm}>
+          {confirmLabel}
+        </Button>
+      </div>
+    </Modal>
   );
 }
 export function Modal({
@@ -30,7 +166,8 @@ export function Modal({
   closeRef.current = onClose;
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
-    const overflow = document.body.style.overflow;
+    if (!modalStack.length) originalBodyOverflow = document.body.style.overflow;
+    modalStack.push(titleId);
     document.body.style.overflow = 'hidden';
     const timeout = setTimeout(
       () =>
@@ -40,6 +177,7 @@ export function Modal({
       0,
     );
     const key = (event: KeyboardEvent) => {
+      if (modalStack.at(-1) !== titleId) return;
       if (event.key === 'Escape' && !locked) closeRef.current();
       if (event.key === 'Tab') {
         const nodes = ref.current?.querySelectorAll<HTMLElement>(
@@ -61,10 +199,12 @@ export function Modal({
     return () => {
       clearTimeout(timeout);
       document.removeEventListener('keydown', key);
-      document.body.style.overflow = overflow;
-      previous?.focus();
+      const index = modalStack.indexOf(titleId);
+      if (index >= 0) modalStack.splice(index, 1);
+      if (!modalStack.length) document.body.style.overflow = originalBodyOverflow;
+      if (previous?.isConnected) previous.focus();
     };
-  }, [locked]);
+  }, [locked, titleId]);
   return (
     <div
       className="modal-backdrop"
@@ -94,9 +234,8 @@ export function Modal({
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="empty">
-      <div className="empty-icon">◇</div>
       <h3>{title}</h3>
-      {children && <p>{children}</p>}
+      {children && <div>{children}</div>}
     </div>
   );
 }

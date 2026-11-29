@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { Camera, Download, ScanLine, Upload } from 'lucide-react';
 import type { IScannerControls } from '@zxing/browser';
-import { Modal } from './UI';
+import { Modal, Skeleton } from './UI';
 import { parseBatchLookup, passportUrl } from '../lib/format';
 
 export function QRModal({ batchId, onClose }: { batchId: string; onClose: () => void }) {
@@ -12,7 +12,8 @@ export function QRModal({ batchId, onClose }: { batchId: string; onClose: () => 
   useEffect(() => {
     let alive = true;
     void QRCode.toDataURL(url, {
-      width: 520,
+      // Public-host URL patterns need enough resolution for the QR reader.
+      width: 1040,
       margin: 3,
       color: { dark: '#142b45', light: '#ffffff' },
     })
@@ -30,12 +31,15 @@ export function QRModal({ batchId, onClose }: { batchId: string; onClose: () => 
         <span className="eyebrow">{batchId}</span>
         {image ? (
           <img src={image} width="236" height="236" alt={`${batchId} անձնագրի QR կոդ`} />
+        ) : error ? (
+          <p role="alert">{error}</p>
         ) : (
-          <p>{error || 'Ստեղծվում է…'}</p>
+          <Skeleton label="Ստեղծվում է QR կոդը" />
         )}
-        <h3>Մեկ սկանավորում՝ ամբողջ ճանապարհը</h3>
-        <p>Բացում է ապրանքի հանրային անձնագիրը։</p>
-        <code className="url-box">{url}</code>
+        <details>
+          <summary>Անձնագրի հղումը</summary>
+          <code className="url-box">{url}</code>
+        </details>
         {image && (
           <a href={image} download={`${batchId}-QR.png`} className="button primary">
             <Download size={16} />
@@ -78,6 +82,7 @@ export function ScannerModal({
     };
   }, []);
   const found = (input: string) => {
+    setError('');
     const id = parseBatchLookup(input);
     if (!id) {
       setError('QR կոդը չի պարունակում ArmTrace-ի խմբաքանակ։');
@@ -171,7 +176,10 @@ export function ScannerModal({
           <input
             autoComplete="off"
             value={value}
-            onChange={(e) => setValue(e.target.value)}
+            onChange={(e) => {
+              setValue(e.target.value);
+              setError('');
+            }}
             placeholder="AT-2026-001"
             required
           />

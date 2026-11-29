@@ -1,18 +1,9 @@
 import { useState } from 'react';
-import {
-  Check,
-  CheckCircle2,
-  Copy,
-  Droplets,
-  ExternalLink,
-  ShieldCheck,
-  Wallet,
-  XCircle,
-} from 'lucide-react';
+import { Check, Droplets, ExternalLink, ShieldCheck, Wallet, XCircle } from 'lucide-react';
 import { GAS_FEE, useApp } from '../store';
 import { organization, walletAddress } from '../domain/model';
 import { shortHash } from '../lib/format';
-import { Modal } from './UI';
+import { CopyButton, Modal } from './UI';
 
 export function WalletControl({ publicView = false }: { publicView?: boolean }) {
   const { actor, state, connect, disconnect, faucet, notify } = useApp();
@@ -21,7 +12,7 @@ export function WalletControl({ publicView = false }: { publicView?: boolean }) 
   return (
     <>
       <button
-        className={`button wallet-button ${connected ? 'connected' : 'primary'}`}
+        className={`button wallet-button ${connected ? 'connected' : 'secondary'}`}
         onClick={() => setOpen(true)}
       >
         <Wallet size={16} />
@@ -41,11 +32,6 @@ export function WalletControl({ publicView = false }: { publicView?: boolean }) 
           title={connected ? 'Ձեր դրամապանակը' : 'Միացնել դրամապանակը'}
           onClose={() => setOpen(false)}
         >
-          <div className="wallet-brand">
-            <Wallet size={30} />
-          </div>
-          <h3 className="center">ArmTrace Demo Wallet</h3>
-          <p className="muted center">Միայն ուսումնական սիմուլյացիայի համար</p>
           {publicView || actor.role === 'consumer' ? (
             <>
               <div className="info-box">Ապրանքի պատմությունը դիտելու համար դրամապանակ պետք չէ։</div>
@@ -61,7 +47,18 @@ export function WalletControl({ publicView = false }: { publicView?: boolean }) 
                   <strong>{organization(actor.orgId).name}</strong>
                   <small className="mono">{shortHash(walletAddress(actor.orgId))}</small>
                 </div>
-                {actor.connected && <CheckCircle2 size={20} className="text-green" />}
+                {actor.connected && (
+                  <CopyButton
+                    value={walletAddress(actor.orgId)}
+                    label="Պատճենել հասցեն"
+                    onResult={(copied) =>
+                      notify(
+                        copied ? 'Հասցեն պատճենված է։' : 'Պատճենումը հասանելի չէ։',
+                        copied ? 'success' : 'error',
+                      )
+                    }
+                  />
+                )}
               </div>
               {actor.connected ? (
                 <>
@@ -71,7 +68,11 @@ export function WalletControl({ publicView = false }: { publicView?: boolean }) 
                       {(state.balances[actor.orgId] ?? 0).toFixed(3)} <small>MOCK-ETH</small>
                     </strong>
                   </div>
-                  <button className="button secondary full" onClick={faucet}>
+                  <button
+                    className="button secondary full"
+                    onClick={faucet}
+                    disabled={!state.access[actor.orgId]}
+                  >
                     <Droplets size={17} />
                     Faucet · ստանալ 1 MOCK-ETH
                   </button>
@@ -88,30 +89,13 @@ export function WalletControl({ publicView = false }: { publicView?: boolean }) 
               ) : (
                 <button
                   className="button primary full"
+                  disabled={!state.access[actor.orgId]}
                   onClick={() => {
                     connect();
                     setOpen(false);
                   }}
                 >
                   Միացնել փորձնական դրամապանակը <ExternalLink size={15} />
-                </button>
-              )}
-              <div className="fine-print">
-                <ShieldCheck size={15} />
-                Իրական միջոցներ և գաղտնի բանալիներ չեն պահանջվում։
-              </div>
-              {actor.connected && (
-                <button
-                  className="text-button full"
-                  onClick={() => {
-                    void navigator.clipboard
-                      ?.writeText(walletAddress(actor.orgId))
-                      .then(() => notify('Հասցեն պատճենված է։'))
-                      .catch(() => notify('Պատճենումը հասանելի չէ։'));
-                  }}
-                >
-                  <Copy size={14} />
-                  Պատճենել հասցեն
                 </button>
               )}
             </>
@@ -123,10 +107,13 @@ export function WalletControl({ publicView = false }: { publicView?: boolean }) 
 }
 
 export function TransactionModal() {
-  const { tx, confirm, closeTransaction } = useApp();
+  const { tx, state, confirm, closeTransaction, notify } = useApp();
   const [fail, setFail] = useState(false);
   if (!tx) return null;
   const batchId = 'batchId' in tx.command ? tx.command.batchId : 'Նոր գրառում';
+  const uploadMatches =
+    tx.command.type === 'upload' &&
+    state.batches.find((batch) => batch.id === batchId)?.document.expectedHash === tx.command.hash;
   return (
     <Modal
       title="Գործարքի հաստատում"
@@ -138,11 +125,7 @@ export function TransactionModal() {
     >
       {tx.phase === 'review' && (
         <>
-          <div className="transaction-icon">
-            <ShieldCheck size={30} />
-          </div>
           <h3 className="center">{tx.title}</h3>
-          <p className="muted center">Ստուգեք տվյալները նախքան ստորագրելը։</p>
           <dl className="transaction-details">
             <div>
               <dt>Կազմակերպություն</dt>
@@ -210,9 +193,27 @@ export function TransactionModal() {
             <Check size={36} />
           </span>
           <h3>Գործարքը հաստատված է</h3>
-          <p>Փոփոխությունը գրանցվել է պատմության մեջ։</p>
+          <p>
+            {tx.command.type === 'upload'
+              ? uploadMatches
+                ? 'Փաստաթուղթը համապատասխանում է բնօրինակին։'
+                : 'Փաստաթուղթը չի համապատասխանում բնօրինակին։'
+              : 'Փոփոխությունը գրանցվել է պատմության մեջ։'}
+          </p>
           <span className="badge delivered">Success</span>
-          <code className="hash-value">{tx.hash}</code>
+          <div className="hash-line">
+            <code title={tx.hash}>{shortHash(tx.hash)}</code>
+            <CopyButton
+              value={tx.hash}
+              label="Պատճենել հեշը"
+              onResult={(copied) =>
+                notify(
+                  copied ? 'Հեշը պատճենված է։' : 'Պատճենումը հասանելի չէ։',
+                  copied ? 'success' : 'error',
+                )
+              }
+            />
+          </div>
           <button className="button primary full" onClick={closeTransaction}>
             Պատրաստ է
           </button>
@@ -232,7 +233,6 @@ export function TransactionModal() {
           </button>
         </div>
       )}
-      <div className="modal-note">Ուսումնական Web3 սիմուլյացիա</div>
     </Modal>
   );
 }
