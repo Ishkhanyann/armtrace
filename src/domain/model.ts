@@ -21,7 +21,7 @@ export const organizations = [
   { id: 'it-factory', name: 'Linea Milano', role: 'manufacturer', city: 'Միլան', initials: 'LM' },
   { id: 'am-cargo', name: 'Արարատ Լոգիստիկ', role: 'logistics', city: 'Երևան', initials: 'ԱԼ' },
   { id: 'ge-cargo', name: 'Caucasus Cargo', role: 'logistics', city: 'Թբիլիսի', initials: 'CC' },
-  { id: 'ge-store', name: 'Tbilisi Concept', role: 'logistics', city: 'Թբիլիսի', initials: 'TC' },
+  { id: 'ge-store', name: 'Tbilisi Concept', role: 'consumer', city: 'Թբիլիսի', initials: 'TC' },
   { id: 'am-store', name: 'Երևան Սթոր', role: 'logistics', city: 'Երևան', initials: 'ԵՍ' },
   {
     id: 'eu-cargo',
@@ -39,11 +39,6 @@ export function organization(id: string) {
   if (!org) throw new Error('Կազմակերպությունը չի գտնվել։');
   return org;
 }
-export function walletAddress(id: string) {
-  const index = organizations.findIndex((org) => org.id === id) + 1;
-  return `0x${index.toString(16).padStart(4, '0')}71C28a3F1e9D04b672cA008eE39A${index.toString(16).padStart(9, '0')}`;
-}
-
 export type RouteStop = {
   city: string;
   country: string;
@@ -59,47 +54,55 @@ export type Route = {
   source: string;
   stops: RouteStop[];
 };
+const armeniaGeorgia: Route = {
+  id: 'am-ge',
+  name: 'Գյումրի → Թբիլիսի',
+  countries: 'Հայաստան → Վրաստան',
+  source: 'am-factory',
+  stops: [
+    {
+      city: 'Գյումրի',
+      country: 'Հայաստան',
+      lat: 40.789,
+      lng: 43.847,
+      organizationId: 'am-factory',
+      kind: 'Արտադրություն',
+    },
+    {
+      city: 'Վանաձոր',
+      country: 'Հայաստան',
+      lat: 40.812,
+      lng: 44.489,
+      organizationId: 'am-cargo',
+      kind: 'Փոխադրում',
+    },
+    {
+      city: 'Սադախլո',
+      country: 'Վրաստան',
+      lat: 41.238,
+      lng: 44.79,
+      organizationId: 'ge-cargo',
+      kind: 'Սահմանային հանգույց',
+    },
+    {
+      city: 'Թբիլիսի',
+      country: 'Վրաստան',
+      lat: 41.715,
+      lng: 44.827,
+      organizationId: 'ge-store',
+      kind: 'Խանութ',
+    },
+  ],
+};
+
 export const routes: Route[] = [
   {
-    id: 'am-ge',
-    name: 'Գյումրի → Թբիլիսի',
-    countries: 'Հայաստան → Վրաստան',
-    source: 'am-factory',
-    stops: [
-      {
-        city: 'Գյումրի',
-        country: 'Հայաստան',
-        lat: 40.789,
-        lng: 43.847,
-        organizationId: 'am-factory',
-        kind: 'Արտադրություն',
-      },
-      {
-        city: 'Վանաձոր',
-        country: 'Հայաստան',
-        lat: 40.812,
-        lng: 44.489,
-        organizationId: 'am-cargo',
-        kind: 'Փոխադրում',
-      },
-      {
-        city: 'Սադախլո',
-        country: 'Վրաստան',
-        lat: 41.238,
-        lng: 44.79,
-        organizationId: 'ge-cargo',
-        kind: 'Սահմանային հանգույց',
-      },
-      {
-        city: 'Թբիլիսի',
-        country: 'Վրաստան',
-        lat: 41.715,
-        lng: 44.827,
-        organizationId: 'ge-store',
-        kind: 'Խանութ',
-      },
-    ],
+    ...armeniaGeorgia,
+    id: 'am-ge-direct',
+    name: 'Գյումրի → Թբիլիսի (ուղիղ)',
+    stops: armeniaGeorgia.stops.filter((stop) => stop.organizationId !== 'ge-cargo'),
   },
+  armeniaGeorgia,
   {
     id: 'ge-am',
     name: 'Թբիլիսի → Երևան',
@@ -291,6 +294,16 @@ export const stateSchema = z.object({
 });
 export type AppState = z.infer<typeof stateSchema>;
 export type Actor = { role: Role; orgId: string; connected: boolean };
+
+export function batchesFor(batches: Batch[], actor: Actor) {
+  if (actor.role === 'admin') return batches;
+  return batches.filter((batch) => {
+    const stops = routeFor(batch.routeId).stops;
+    if (actor.role === 'consumer') return stops.at(-1)?.organizationId === actor.orgId;
+    if (actor.role === 'manufacturer') return batch.manufacturerId === actor.orgId;
+    return stops.some((stop) => stop.organizationId === actor.orgId);
+  });
+}
 export type RegisterInput = Pick<
   Batch,
   | 'name'
@@ -383,6 +396,10 @@ export function executeCommand(
   requireCondition(
     actor.role === org.role && state.access[actor.orgId],
     'Այս կազմակերպության մուտքն անջատված է կամ դերը չի համապատասխանում։',
+  );
+  requireCondition(
+    actor.role !== 'consumer' || command.type === 'accept' || command.type === 'reject',
+    'Խանութը կարող է միայն հաստատել կամ մերժել իր ընդունումը։',
   );
   requireCondition(
     (state.balances[actor.orgId] ?? 0) >= GAS_FEE,

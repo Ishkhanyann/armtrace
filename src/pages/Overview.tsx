@@ -1,6 +1,6 @@
 ﻿import { ArrowRight, PackageCheck, PenLine, TriangleAlert } from 'lucide-react';
-import { useApp } from '../store';
-import { organization } from '../domain/model';
+import { useWorkspace } from '../store';
+import { batchesFor, organization } from '../domain/model';
 import { attentionItems } from '../lib/attention';
 import { Button, Card, Empty, RowList } from '../components/UI';
 
@@ -11,25 +11,23 @@ export default function Overview({
   onDetails: (id: string) => void;
   onAction: (id: string, page: 'transfers' | 'documents') => void;
 }) {
-  const { state, actor } = useApp();
+  const { state, actor } = useWorkspace();
+  const batches = batchesFor(state.batches, actor);
   const tasks = attentionItems(state, actor);
-  const waiting = state.batches.filter(
-    (batch) => batch.transfer?.from === actor.orgId && !batch.note,
-  );
+  const waiting = batches.filter((batch) => batch.transfer?.from === actor.orgId && !batch.note);
   return (
     <>
       <div className="summary-line" aria-label="Ամփոփում">
         <span>
-          <strong>{state.batches.filter((batch) => batch.status === 'in_transit').length}</strong>{' '}
+          <strong>{batches.filter((batch) => batch.status === 'in_transit').length}</strong>{' '}
           ճանապարհին
         </span>
         <span>
-          <strong>{state.batches.filter((batch) => batch.status === 'delivered').length}</strong>{' '}
-          առաքված
+          <strong>{batches.filter((batch) => batch.status === 'delivered').length}</strong> առաքված
         </span>
         <span>
-          <strong>{state.batches.filter((batch) => batch.transfer && !batch.note).length}</strong>{' '}
-          սպասում են ընդունման
+          <strong>{batches.filter((batch) => batch.transfer && !batch.note).length}</strong> սպասում
+          են ընդունման
         </span>
       </div>
       <Card>

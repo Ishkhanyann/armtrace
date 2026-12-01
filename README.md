@@ -22,7 +22,7 @@ npm test          # Domain behavior tests
 npm run test:e2e  # Browser scenarios; first run: npx playwright install chromium
 ```
 
-Phase 1 is an interactive frontend simulation. A database, real smart contracts and authenticated backend access belong to later coursework phases. The role switcher is a demonstration tool, not a security boundary.
+Phase 1 is an interactive frontend simulation. Connect the MetaMask browser extension, then select one of the four demo accounts. Roles and permissions are enforced in the frontend for this demonstration. Business transactions use fictional balances and records stored in the browser.
 
 ## Agreed direction
 
@@ -32,7 +32,7 @@ Phase 1 is an interactive frontend simulation. A database, real smart contracts 
 - Four international demonstration routes: normal delivery, customs hold, document mismatch and rejected handover after packaging damage.
 - Armenian interface; familiar Web3 terms may remain in English.
 - Light business interface with blue and green accents.
-- A demonstration role switcher and consumer access without registration.
+- Four fixed demo accounts for manufacturer, logistics operator, controller and retail buyer. Public QR passports work without sign-in.
 - Public GitHub repository for source code and issue tracking.
 
 ## Required interfaces
@@ -40,11 +40,11 @@ Phase 1 is an interactive frontend simulation. A database, real smart contracts 
 - Manufacturer: register batches and generate QR codes.
 - Logistics operator: identify batches, record location and confirm custody transfers.
 - Administrator/controller: monitor the chain and manage access.
-- Consumer: view product history, route and current status.
+- Retail buyer: view products assigned to the shop, track their location and confirm receipt. Public visitors can view a batch's product passport.
 
 ## Required Phase 1 simulations
 
-- Connect Wallet, abbreviated wallet address and balance.
+- MetaMask connection, abbreviated wallet address and simulated balance.
 - Wallet signature and transaction confirmation dialogs.
 - Pending, Success and Fail/Reverted states.
 - Mock tokens and a faucet.
@@ -91,4 +91,4 @@ Browser checks use port 5180 by default (`ARMTRACE_PORT` overrides it). Visual c
 - `src/store.tsx`: browser persistence, session and transaction simulation.
 - `src/styles.css`: responsive interface.
 
-No server, private key, API secret or real cryptocurrency is required.
+The signed-in workspaces require the MetaMask browser extension. The application never requests a private key or submits a blockchain transaction.

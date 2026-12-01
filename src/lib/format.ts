@@ -36,7 +36,7 @@ export const roleLabels: Record<Role, string> = {
   manufacturer: 'Արտադրող',
   logistics: 'Լոգիստիկ օպերատոր',
   admin: 'Վերահսկող',
-  consumer: 'Սպառող',
+  consumer: 'Գնորդ (խանութ)',
 };
 export const statusLabels: Record<DisplayStatus, string> = {
   ready: 'Պատրաստ է',

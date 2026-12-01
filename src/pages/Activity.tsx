@@ -1,21 +1,26 @@
 ﻿import { useState } from 'react';
 import { Download, Search } from 'lucide-react';
-import { useApp } from '../store';
-import { organization } from '../domain/model';
+import { useWorkspace } from '../store';
+import { batchesFor, organization } from '../domain/model';
 import { activityEntries, dateTime, downloadBlob } from '../lib/format';
 import { Button, Empty } from '../components/UI';
 
 export default function Activity() {
-  const { state } = useApp();
+  const { state, actor } = useWorkspace();
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<'events' | 'transactions'>('events');
-  const events = activityEntries(state);
+  const batchIds = new Set(batchesFor(state.batches, actor).map((batch) => batch.id));
+  const events = activityEntries(state).filter(
+    (event) => actor.role === 'admin' || batchIds.has(event.batchId),
+  );
   const matches = (value: string) => value.toLocaleLowerCase().includes(query.toLocaleLowerCase());
   const filtered = events.filter((event) =>
     matches(`${event.title} ${event.batchId} ${event.city}`),
   );
-  const transactions = state.transactions.filter((tx) =>
-    matches(`${tx.title} ${tx.batchId} ${organization(tx.orgId).name}`),
+  const transactions = state.transactions.filter(
+    (tx) =>
+      (actor.role === 'admin' || batchIds.has(tx.batchId)) &&
+      matches(`${tx.title} ${tx.batchId} ${organization(tx.orgId).name}`),
   );
   return (
     <>

@@ -18,7 +18,7 @@ export async function createSeed(): Promise<AppState> {
       size: 'M',
       quantity: 120,
       composition: '100% բամբակ',
-      routeId: 'am-ge',
+      routeId: 'am-ge-direct',
       manufacturerId: 'am-factory',
       custodianId: 'am-factory',
       stage: 0,

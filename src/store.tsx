@@ -3,6 +3,7 @@
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -11,16 +12,16 @@ import {
   type Actor,
   type AppState,
   type Command,
-  type Role,
   GAS_FEE,
   STORAGE_KEY,
   executeCommand,
-  organizations,
+  organization,
   restoreState,
   simulationHash,
 } from './domain/model';
 import { createSeed } from './domain/seed';
 import { Skeleton } from './components/UI';
+import { useDemoSession } from './lib/session';
 
 export type TransactionIntent = { title: string; command: Command; onSuccess?: () => void };
 export type TransactionView = TransactionIntent & {
@@ -32,10 +33,8 @@ export type TransactionView = TransactionIntent & {
 type Tone = 'success' | 'error' | 'info';
 type ContextValue = {
   state: AppState;
-  actor: Actor;
-  setIdentity: (role: Role, orgId?: string) => void;
-  connect: () => void;
-  disconnect: () => void;
+  actor: Actor | null;
+  session: ReturnType<typeof useDemoSession>;
   faucet: () => void;
   tx: TransactionView | null;
   request: (intent: TransactionIntent) => boolean;
@@ -53,6 +52,12 @@ export function useApp() {
   return value;
 }
 
+export function useWorkspace() {
+  const app = useApp();
+  if (!app.actor) throw new Error('Missing workspace account');
+  return { ...app, actor: app.actor };
+}
+
 // All tabs use the same exclusive lock, then read and write inside it.
 // Storage events only update React; they never write an old snapshot back.
 function withStateLock<T>(work: () => T | Promise<T>): Promise<T> {
@@ -63,11 +68,11 @@ function withStateLock<T>(work: () => T | Promise<T>): Promise<T> {
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AppState | null>(null);
-  const [actor, setActor] = useState<Actor>({
-    role: location.hash.startsWith('#/passport/') ? 'consumer' : 'manufacturer',
-    orgId: 'am-factory',
-    connected: false,
-  });
+  const session = useDemoSession();
+  const actor = useMemo<Actor | null>(() => {
+    if (!session.orgId || !session.address) return null;
+    return { role: organization(session.orgId).role, orgId: session.orgId, connected: true };
+  }, [session.orgId, session.address]);
   const [tx, setTx] = useState<TransactionView | null>(null);
   const [notice, setNotice] = useState('');
   const [noticeTone, setNoticeTone] = useState<Tone>('info');
@@ -135,34 +140,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(timeout);
   }, [notice]);
 
-  const setIdentity = useCallback(
-    (role: Role, orgId?: string) => {
-      if (busy.current) return;
-      if (actorRef.current.connected) notify('Դերը փոխվեց․ կրկին միացրեք դրամապանակը։');
-      setActor({
-        role,
-        orgId: orgId ?? organizations.find((org) => org.role === role)?.id ?? 'am-factory',
-        connected: false,
-      });
-      setTx(null);
-    },
-    [notify],
-  );
+  const activeTx = tx?.actor === actor ? tx : null;
   const request = (intent: TransactionIntent) => {
     if (busy.current) {
       notify('Սպասեք ընթացիկ գործարքի ավարտին, ապա կրկին փորձեք։');
       return false;
     }
-    if (
-      actorRef.current.orgId !== actor.orgId ||
-      actorRef.current.role !== actor.role ||
-      actorRef.current.connected !== actor.connected
-    ) {
+    if (!actor || actorRef.current !== actor) {
       notify('Դերը կամ դրամապանակը փոխվել է։ Կրկին կատարեք գործողությունը։', 'error');
-      return false;
-    }
-    if (!actor.connected) {
-      notify('Գործողությունը կատարելու համար միացրեք դրամապանակը։');
       return false;
     }
     let latest: AppState;
@@ -177,13 +162,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       notify('Այս կազմակերպության մուտքն անջատված է։', 'error');
       return false;
     }
-    setTx({ ...intent, actor: { ...actor }, phase: 'review', error: '', hash: '' });
+    setTx({ ...intent, actor, phase: 'review', error: '', hash: '' });
     return true;
   };
   const confirm = (fail: boolean) => {
-    if (!tx || tx.phase !== 'review' || busy.current) return;
+    if (!activeTx || activeTx.phase !== 'review' || busy.current) return;
     busy.current = true;
-    const snapshot = tx;
+    const snapshot = activeTx;
     setTx({ ...snapshot, phase: 'pending' });
     timer.current = setTimeout(() => {
       const hash = simulationHash();
@@ -213,15 +198,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
               ...current.transactions,
             ],
           });
-          setTx({
-            ...snapshot,
-            phase: 'failed',
-            error: error instanceof Error ? error.message : 'Գործարքը չի կատարվել։',
-            hash,
-          });
+          if (actorRef.current === snapshot.actor)
+            setTx({
+              ...snapshot,
+              phase: 'failed',
+              error: error instanceof Error ? error.message : 'Գործարքը չի կատարվել։',
+              hash,
+            });
           return;
         }
         save(updated);
+        if (actorRef.current !== snapshot.actor) return;
         setTx({ ...snapshot, phase: 'success', hash });
         try {
           snapshot.onSuccess?.();
@@ -230,6 +217,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
       })
         .catch((error: unknown) => {
+          if (actorRef.current !== snapshot.actor) return;
           setTx({
             ...snapshot,
             phase: 'failed',
@@ -243,14 +231,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }, 1100);
   };
   const reset = async () => {
-    if (busy.current) return;
+    if (actor?.role !== 'admin' || busy.current) return;
     const seed = await createSeed();
+    if (actorRef.current !== actor) return;
     await withStateLock(() => save(seed));
-    setActor({ role: 'manufacturer', orgId: 'am-factory', connected: false });
     setTx(null);
     notify('Չորս սցենարները վերականգնված են։', 'success');
   };
-  if (!state)
+  if (!state || session.restoring)
     return (
       <div className="boot">
         <strong>ArmTrace</strong>
@@ -262,23 +250,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       value={{
         state,
         actor,
-        setIdentity,
-        connect: () => {
-          if (actor.role === 'consumer') {
-            notify('Ապրանքի պատմությունը հասանելի է առանց դրամապանակի։');
-            return;
-          }
-          if (!state.access[actor.orgId]) {
-            notify('Այս կազմակերպության մուտքն անջատված է։', 'error');
-            return;
-          }
-          setActor({ ...actor, connected: true });
-        },
-        disconnect: () => {
-          if (!busy.current) setActor({ ...actor, connected: false });
-        },
+        session,
         faucet: () => {
-          if (!actor.connected || busy.current) return;
+          if (!actor || busy.current) return;
           const orgId = actor.orgId;
           void withStateLock(() => {
             const current = readLatest();
@@ -293,7 +267,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             notify('+1 MOCK-ETH ավելացվել է Ձեր փորձնական հաշվին։', 'success');
           }).catch((error: Error) => notify(error.message, 'error'));
         },
-        tx,
+        tx: activeTx,
         request,
         confirm,
         closeTransaction: () => {

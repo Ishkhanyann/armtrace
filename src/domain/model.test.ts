@@ -132,20 +132,19 @@ describe('custody commands', () => {
   });
   it('finishes a route only when the final receiver signs', async () => {
     let state = await createSeed();
-    for (const [from, to, role] of [
-      ['am-factory', 'am-cargo', 'manufacturer'],
-      ['am-cargo', 'ge-cargo', 'logistics'],
-      ['ge-cargo', 'ge-store', 'logistics'],
+    for (const [from, to, senderRole, receiverRole] of [
+      ['am-factory', 'am-cargo', 'manufacturer', 'logistics'],
+      ['am-cargo', 'ge-store', 'logistics', 'consumer'],
     ] as const) {
       state = executeCommand(
         state,
-        { role, orgId: from, connected: true },
+        { role: senderRole, orgId: from, connected: true },
         { type: 'transfer', batchId: 'AT-2026-001' },
         receipt,
       );
       state = executeCommand(
         state,
-        { role: 'logistics', orgId: to, connected: true },
+        { role: receiverRole, orgId: to, connected: true },
         { type: 'accept', batchId: 'AT-2026-001' },
         receipt,
       );
@@ -155,7 +154,7 @@ describe('custody commands', () => {
     expect(() =>
       executeCommand(
         state,
-        { role: 'logistics', orgId: 'ge-store', connected: true },
+        { role: 'consumer', orgId: 'ge-store', connected: true },
         { type: 'transfer', batchId: 'AT-2026-001' },
         receipt,
       ),

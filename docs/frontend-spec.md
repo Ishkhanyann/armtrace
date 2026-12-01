@@ -9,8 +9,9 @@ Deliver the interactive Phase 1 frontend of coursework topic 9, implementing the
 - ArmTrace is the working product name.
 - Persistent desktop sidebar; compact, usable navigation on small screens.
 - Staff pages: overview, batches, route map, custody transfers, documents, transaction history. The controller also manages participant access.
-- Four demo roles: manufacturer, logistics operator, controller, consumer. Staff can choose an organization belonging to their role. Switching identity disconnects the simulated wallet.
-- Consumer entry is a shareable hash URL containing the Batch ID. It works without a connected wallet. A batch picker/manual ID lookup provides a camera-free demonstration path.
+- MetaMask sign-in opens a choice of four demo accounts, each assigned to a fixed organization and role. Sign out before selecting another identity.
+- The retail buyer sees batches whose final stop is its shop and can accept or decline handovers addressed to it. It has no staff pages or actions.
+- The shareable public passport hash URL contains the Batch ID and works without sign-in. Manual ID lookup provides a camera-free demonstration path.
 - Each batch contains one clothing article, color and size, plus quantity, composition, production date and origin. No splitting or individual-item tracking.
 
 ## Demonstration data
@@ -34,12 +35,12 @@ Companies, records and procedures are fictional educational data. Map connection
 
 ## Web3 simulation
 
-- Connect Wallet in the top-right, a connected address and MOCK-ETH balance, and a faucet.
+- Connect MetaMask at sign-in. The workspace shows the connected address, the demo account's MOCK-ETH balance and a faucet.
 - Simulated signing dialog shows organization, action, batch and gas fee.
 - Rejection/cancellation, Pending/Mining, Success and Fail/Reverted are explicit. A selectable failure outcome supports repeatable demonstrations; failed transactions do not mutate business data or charge gas.
 - Each successful action costs a small mock fee. Insufficient balance is handled, and the faucet can replenish mock funds.
 - Transaction records include timestamps and clearly simulated hashes. The NFT-style staff passport includes a simulated token ID and metadata, separate from the consumer view.
-- No backend, actual blockchain transaction, real private key or real wallet connection.
+- MetaMask grants access to the wallet address. Business actions and fees remain browser simulations.
 
 ## Documents, QR and map
 

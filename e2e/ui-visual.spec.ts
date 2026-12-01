@@ -1,6 +1,7 @@
 ﻿import { expect, test } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { installMetaMask, signIn } from './wallet';
 
 const widths = [360, 390, 768, 1280, 1440];
 const pages = [
@@ -20,21 +21,25 @@ const titles: Record<string, string> = {
   documents: 'Փաստաթղթեր',
   activity: 'Իրադարձություններ',
   participants: 'Մասնակիցներ',
+  inventory: 'Իմ ապրանքները',
 };
 const output = resolve('.artifacts/ui-redesign');
 test.use({ reducedMotion: 'reduce' });
+test.beforeEach(async ({ page }) => installMetaMask(page));
 
-for (const role of ['manufacturer', 'logistics', 'admin']) {
+for (const role of ['manufacturer', 'logistics', 'admin', 'consumer'] as const) {
   test(`visual matrix: ${role}`, async ({ page }) => {
     test.setTimeout(180000);
     await mkdir(output, { recursive: true });
     await page.route('**/tile.openstreetmap.org/**', (route) => route.abort());
     await page.goto('/');
-    await page.getByLabel('Ցուցադրական դեր', { exact: true }).selectOption(role);
+    await signIn(page, role);
+    const available =
+      role === 'consumer' ? ['inventory'] : role === 'admin' ? pages : pages.slice(0, -1);
     const results = [];
     for (const width of widths) {
       await page.setViewportSize({ width, height: width < 768 ? 844 : 1000 });
-      for (const name of pages) {
+      for (const name of available) {
         await page.evaluate((target) => {
           location.hash = `/${target}`;
         }, name);
@@ -72,6 +77,7 @@ test('visual matrix: public and dialogs', async ({ page }) => {
   test.setTimeout(180000);
   await mkdir(output, { recursive: true });
   await page.route('**/tile.openstreetmap.org/**', (route) => route.abort());
+  let staffSignedIn = false;
   for (const width of widths) {
     await page.setViewportSize({ width, height: width < 768 ? 844 : 1000 });
     for (const id of ['AT-2026-003', 'AT-2026-999']) {
@@ -84,6 +90,10 @@ test('visual matrix: public and dialogs', async ({ page }) => {
       await page.screenshot({ path: `${output}/public-${id}-${width}.png`, fullPage: true });
     }
     await page.goto('/#/batches');
+    if (!staffSignedIn) {
+      await signIn(page);
+      staffSignedIn = true;
+    }
     await page.getByRole('button', { name: 'Նոր խմբաքանակ', exact: true }).click();
     await expect(page.getByLabel('Ապրանքի անվանում', { exact: true })).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
@@ -124,9 +134,7 @@ test('visual matrix: operation states and mobile drawer', async ({ page }) => {
   await mkdir(output, { recursive: true });
   await page.route('**/tile.openstreetmap.org/**', (route) => route.abort());
   await page.goto('/');
-  await page.getByLabel('Ցուցադրական դեր', { exact: true }).selectOption('admin');
-  await page.getByRole('button', { name: 'Connect Wallet', exact: true }).click();
-  await page.getByRole('button', { name: /Միացնել փորձնական դրամապանակը/ }).click();
+  await signIn(page, 'admin');
   for (const width of widths) {
     await page.setViewportSize({ width, height: width < 768 ? 844 : 1000 });
     await page.evaluate(() => {
@@ -147,8 +155,8 @@ test('visual matrix: operation states and mobile drawer', async ({ page }) => {
     await page.getByRole('button', { name: 'Մաքրել զտիչները' }).click();
     if (width < 1024) {
       await page.getByRole('button', { name: 'Բացել ընտրացանկը' }).click();
-      await page.getByRole('button', { name: 'Դիտել որպես սպառող' }).scrollIntoViewIfNeeded();
-      await expect(page.getByRole('button', { name: 'Դիտել որպես սպառող' })).toBeInViewport();
+      await page.getByRole('button', { name: 'Վերականգնել սցենարները' }).scrollIntoViewIfNeeded();
+      await expect(page.getByRole('button', { name: 'Վերականգնել սցենարները' })).toBeInViewport();
       await page.screenshot({ path: `${output}/drawer-${width}.png`, fullPage: true });
       await page.keyboard.press('Escape');
     }
@@ -159,12 +167,11 @@ test('visual states: review, pending, success and failure', async ({ page }) => 
   await mkdir(output, { recursive: true });
   await page.route('**/tile.openstreetmap.org/**', (route) => route.abort());
   await page.goto('/#/transfers');
-  await page.getByRole('button', { name: 'Connect Wallet', exact: true }).click();
-  await page.getByRole('button', { name: /Միացնել փորձնական դրամապանակը/ }).click();
+  await signIn(page);
   for (const width of widths) {
     await page.setViewportSize({ width, height: 844 });
     await page.locator('.wallet-button').click();
-    await expect(page.getByRole('dialog', { name: 'Ձեր դրամապանակը' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'MetaMask' })).toBeVisible();
     await page.screenshot({ path: `${output}/wallet-${width}.png`, fullPage: true });
     await page.getByRole('button', { name: 'Փակել', exact: true }).click();
   }

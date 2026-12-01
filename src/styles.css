@@ -479,27 +479,63 @@ pre {
   color: var(--muted);
   font-weight: 400;
 }
-.identity-bar {
-  padding: var(--s3) var(--s8);
+.sign-in {
+  width: min(100% - 2 * var(--s4), 460px);
+  min-height: 100svh;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  flex-wrap: wrap;
-  gap: var(--s3);
-  font-size: var(--text-small);
-  border-bottom: 1px solid var(--border);
+  justify-content: center;
+  gap: var(--s5);
+  padding-block: var(--s6);
+  margin-inline: auto;
 }
-.identity-label {
-  display: flex;
-  align-items: center;
+.sign-in .sign-in-card {
+  width: 100%;
+  display: grid;
+  gap: var(--s4);
+}
+.sign-in-card h1,
+.sign-in-card p {
+  margin: 0;
+}
+.demo-accounts {
+  display: grid;
   gap: var(--s2);
+}
+.demo-account {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  text-align: start;
+  gap: var(--s3);
+  padding: var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: inherit;
+}
+.demo-account:not(:disabled):hover {
+  background: var(--surface-soft);
+}
+.demo-account small {
+  display: block;
   color: var(--muted);
 }
-.identity-bar select {
-  padding: var(--s2);
-  max-width: 240px;
+.logout-button {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
-.identity-note {
-  color: var(--red);
+.inventory-back {
+  justify-self: start;
+}
+.inventory-row {
+  color: inherit;
+  text-decoration: none;
+  flex-wrap: wrap;
+}
+.inventory-row > div {
+  min-width: 9rem;
 }
 .dashboard-main {
   max-width: 1500px;
@@ -1561,9 +1597,6 @@ dd {
   .breadcrumb {
     display: none;
   }
-  .identity-bar {
-    padding-inline: var(--s6);
-  }
 }
 @media (max-width: 768px) {
   h1 {
@@ -1583,21 +1616,6 @@ dd {
   .wallet-button.connected {
     gap: var(--s1);
     padding-block: var(--s2);
-  }
-  .identity-bar {
-    padding: var(--s3) var(--s4);
-    gap: var(--s2);
-  }
-  .identity-label {
-    width: 100%;
-  }
-  .identity-bar select {
-    flex: 1;
-    max-width: none;
-    width: 0;
-  }
-  .identity-note {
-    width: 100%;
   }
   .notification-panel {
     position: fixed;

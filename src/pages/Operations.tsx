@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -10,11 +10,12 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { useApp } from '../store';
+import { useWorkspace } from '../store';
 import {
   type Batch,
   type RegisterInput,
   accessBlockReason,
+  batchesFor,
   canTransfer,
   canResolve,
   documentMatches,
@@ -28,6 +29,7 @@ import {
   sha256,
 } from '../domain/model';
 import { dateTime, downloadBlob, roleLabels } from '../lib/format';
+import { demoAccounts } from '../lib/session';
 import {
   ActionBar,
   BatchBadge,
@@ -41,12 +43,12 @@ import {
 import RouteMap from '../components/RouteMap';
 
 export function BatchPicker({ batch, onSelect }: { batch: Batch; onSelect: (id: string) => void }) {
-  const { state } = useApp();
+  const { state, actor } = useWorkspace();
   return (
     <label className="batch-picker">
       Խմբաքանակ
       <select value={batch.id} onChange={(event) => onSelect(event.target.value)}>
-        {state.batches.map((item) => (
+        {batchesFor(state.batches, actor).map((item) => (
           <option key={item.id} value={item.id}>
             {item.id} · {item.name}
           </option>
@@ -57,7 +59,7 @@ export function BatchPicker({ batch, onSelect }: { batch: Batch; onSelect: (id: 
 }
 
 export function TransferPanel({ batch }: { batch: Batch }) {
-  const { state, actor, request, setIdentity, connect } = useApp();
+  const { state, actor, request } = useWorkspace();
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState('');
   useEffect(() => {
@@ -68,16 +70,13 @@ export function TransferPanel({ batch }: { batch: Batch }) {
   const sender = organization(batch.custodianId);
   const receiver = receiverId ? organization(receiverId) : null;
   const active = state.access[actor.orgId];
-  const allowed = active && actor.connected;
-  const switchTo = (id: string) => {
-    const org = organization(id);
-    setIdentity(org.role, id);
-  };
+  const shop = actor.role === 'consumer';
+  const canReceive = !batch.note && batch.transfer?.to === actor.orgId;
   const delivered = batch.status === 'delivered';
   return (
     <div className="transfer-panel">
-      <span className="badge">Multisig 2/2</span>
-      {!delivered && (
+      {!shop && <span className="badge">Multisig 2/2</span>}
+      {!shop && !delivered && (
         <div className="transfer-parties">
           <div>
             <span className="avatar">{sender.initials}</span>
@@ -103,86 +102,67 @@ export function TransferPanel({ batch }: { batch: Batch }) {
           </div>
         </div>
       )}
-      {batch.note && (
+      {!shop && batch.note && (
         <div className="issue-box">
           <FileWarning size={18} />
           <div>
             <p>{batch.note}</p>
-            <a href="#/documents" className="text-button">
+            <a href={`#/documents/${batch.id}`} className="text-button">
               Դիտել փաստաթղթերն ու խնդիրը <ArrowRight size={14} />
             </a>
           </div>
         </div>
       )}
-      {delivered && (
+      {!shop && delivered && (
         <div className="success-box">
           <CheckCircle2 size={20} />
           Խմբաքանակն առաքված է։
         </div>
       )}
-      {canTransfer(batch) &&
-        (actor.orgId === batch.custodianId ? (
-          <>
-            <ActionBar>
-              <Button
-                variant="primary"
-                disabled={!allowed || !receiverId || !state.access[receiverId]}
-                onClick={() =>
-                  request({
-                    title: 'Ստորագրել փոխանցումը',
-                    command: { type: 'transfer', batchId: batch.id },
-                  })
-                }
-              >
-                Ստորագրել և փոխանցել <ArrowRight size={16} />
-              </Button>
-            </ActionBar>
-            {receiverId && !state.access[receiverId] && (
-              <p className="operation-hint">Ստացողի մուտքն անջատված է։</p>
-            )}
-          </>
-        ) : (
-          <Button onClick={() => switchTo(batch.custodianId)}>Անցնել ուղարկողի միջավայրին</Button>
-        ))}
-      {batch.transfer &&
-        !batch.note &&
-        (actor.orgId === batch.transfer.to ? (
+      {!shop && canTransfer(batch) && actor.orgId === batch.custodianId && (
+        <>
           <ActionBar>
-            <Button variant="danger-outline" disabled={!allowed} onClick={() => setRejecting(true)}>
-              <X size={16} />
-              Մերժել ընդունումը
-            </Button>
             <Button
               variant="primary"
-              disabled={!allowed}
+              disabled={!active || !receiverId || !state.access[receiverId]}
               onClick={() =>
                 request({
-                  title: 'Confirm Custody',
-                  command: { type: 'accept', batchId: batch.id },
+                  title: 'Ստորագրել փոխանցումը',
+                  command: { type: 'transfer', batchId: batch.id },
                 })
               }
             >
-              <PackageCheck size={17} />
-              Confirm Custody
+              Ստորագրել և փոխանցել <ArrowRight size={16} />
             </Button>
           </ActionBar>
-        ) : (
-          <Button onClick={() => switchTo(batch.transfer!.to)}>
-            Անցնել ստացողին և հաստատել <ArrowRight size={14} />
+          {receiverId && !state.access[receiverId] && (
+            <p className="operation-hint">Ստացողի մուտքն անջատված է։</p>
+          )}
+        </>
+      )}
+      {canReceive && (
+        <ActionBar>
+          <Button variant="danger-outline" disabled={!active} onClick={() => setRejecting(true)}>
+            <X size={16} />
+            Մերժել ընդունումը
           </Button>
-        ))}
-      {!delivered &&
-        active &&
-        !actor.connected &&
-        (actor.orgId === batch.custodianId || actor.orgId === batch.transfer?.to) && (
-          <p className="operation-hint">
-            <button className="text-button" onClick={connect}>
-              Միացնել դրամապանակը
-            </button>
-          </p>
-        )}
+          <Button
+            variant="primary"
+            disabled={!active}
+            onClick={() =>
+              request({
+                title: 'Confirm Custody',
+                command: { type: 'accept', batchId: batch.id },
+              })
+            }
+          >
+            <PackageCheck size={17} />
+            Confirm Custody
+          </Button>
+        </ActionBar>
+      )}
       {!active && <p className="operation-hint">Այս կազմակերպության մուտքն անջատված է։</p>}
-      {rejecting && batch.transfer?.to === actor.orgId && (
+      {rejecting && canReceive && (
         <Modal title="Մերժել ընդունումը" onClose={() => setRejecting(false)}>
           <form
             onSubmit={(event) => {
@@ -210,7 +190,7 @@ export function TransferPanel({ batch }: { batch: Batch }) {
             </Field>
             <div className="button-row">
               <Button onClick={() => setRejecting(false)}>Չեղարկել</Button>
-              <Button type="submit" variant="danger" disabled={!allowed}>
+              <Button type="submit" variant="danger" disabled={!active}>
                 Գրանցել մերժումը
               </Button>
             </div>
@@ -273,7 +253,7 @@ export function RoutePage({ batch, onSelect }: { batch: Batch; onSelect: (id: st
 }
 
 export function Documents({ batch, onSelect }: { batch: Batch; onSelect: (id: string) => void }) {
-  const { state, actor, request, notify, connect } = useApp();
+  const { state, actor, request, notify } = useWorkspace();
   const [hashing, setHashing] = useState(false);
   const [note, setNote] = useState('');
   const alive = useRef(true);
@@ -293,7 +273,7 @@ export function Documents({ batch, onSelect }: { batch: Batch; onSelect: (id: st
     (actor.role === 'admin' ||
       actor.orgId === batch.custodianId ||
       actor.orgId === batch.manufacturerId);
-  const allowed = permitted && actor.connected;
+  const allowed = permitted;
   const matches = documentMatches(batch);
   return (
     <>
@@ -312,50 +292,50 @@ export function Documents({ batch, onSelect }: { batch: Batch; onSelect: (id: st
               {matches ? <FileCheck2 size={24} /> : <FileWarning size={24} />}
             </span>
           </div>
-          <label className={`upload-area ${!allowed || hashing ? 'disabled' : ''}`}>
-            <Upload size={24} />
-            <strong>{hashing ? 'Հաշվարկվում է SHA-256…' : 'Ընտրել փաստաթուղթ'}</strong>
-            <span>Մինչև 5 MB · ֆայլի բովանդակությունը չի հրապարակվում</span>
-            <input
-              ref={uploadInput}
-              type="file"
-              aria-label="Վերբեռնել փաստաթուղթ"
-              disabled={!allowed || hashing}
-              onChange={async (event) => {
-                const input = event.currentTarget;
-                const file = input.files?.[0];
-                if (!file) return;
-                if (file.size > 5 * 1024 * 1024) {
-                  notify('Ֆայլը պետք է լինի մինչև 5 MB։', 'error');
-                  input.value = '';
-                  return;
-                }
-                setHashing(true);
-                try {
-                  const hash = await sha256(await file.arrayBuffer());
-                  if (!alive.current) {
-                    notify('Խմբաքանակը փոխվեց․ կրկին ընտրեք փաստաթուղթը։');
+          {permitted ? (
+            <label className={`upload-area ${hashing ? 'disabled' : ''}`}>
+              <Upload size={24} />
+              <strong>{hashing ? 'Հաշվարկվում է SHA-256…' : 'Ընտրել փաստաթուղթ'}</strong>
+              <span>Մինչև 5 MB · ֆայլի բովանդակությունը չի հրապարակվում</span>
+              <input
+                ref={uploadInput}
+                type="file"
+                aria-label="Վերբեռնել փաստաթուղթ"
+                disabled={hashing}
+                onChange={async (event) => {
+                  const input = event.currentTarget;
+                  const file = input.files?.[0];
+                  if (!file) return;
+                  if (file.size > 5 * 1024 * 1024) {
+                    notify('Ֆայլը պետք է լինի մինչև 5 MB։', 'error');
+                    input.value = '';
                     return;
                   }
-                  request({
-                    title: 'Գրանցել փաստաթղթի հեշը',
-                    command: { type: 'upload', batchId: batch.id, name: file.name, hash },
-                  });
-                } catch {
-                  notify('Ֆայլը չհաջողվեց կարդալ։ Փորձեք կրկին։', 'error');
-                } finally {
-                  if (alive.current) setHashing(false);
-                  input.value = '';
-                }
-              }}
-            />
-          </label>
-          {!permitted && (
+                  setHashing(true);
+                  try {
+                    const hash = await sha256(await file.arrayBuffer());
+                    if (!alive.current) {
+                      notify('Խմբաքանակը փոխվեց․ կրկին ընտրեք փաստաթուղթը։');
+                      return;
+                    }
+                    request({
+                      title: 'Գրանցել փաստաթղթի հեշը',
+                      command: { type: 'upload', batchId: batch.id, name: file.name, hash },
+                    });
+                  } catch {
+                    notify('Ֆայլը չհաջողվեց կարդալ։ Փորձեք կրկին։', 'error');
+                  } finally {
+                    if (alive.current) setHashing(false);
+                    input.value = '';
+                  }
+                }}
+              />
+            </label>
+          ) : (
             <p className="operation-hint">
               Ավելացնել կարող է ակտիվ պատասխանատուն, արտադրողը կամ վերահսկողը։
             </p>
           )}
-          {permitted && !actor.connected && <Button onClick={connect}>Միացնել դրամապանակը</Button>}
           {permitted && !(actor.role === 'admin' && hasIssue && canResolve(batch)) && (
             <ActionBar>
               <Button
@@ -491,8 +471,14 @@ export function RegisterModal({
   onClose: () => void;
   onCreated: (id: string) => void;
 }) {
-  const { actor, state, request, tx, connect, notify } = useApp();
-  const allowedRoutes = routes.filter((route) => route.source === actor.orgId);
+  const { actor, state, request, tx, notify } = useWorkspace();
+  const allowedRoutes = routes.filter(
+    (route) =>
+      route.source === actor.orgId &&
+      route.stops.every((stop) =>
+        demoAccounts.some((account) => account.id === stop.organizationId),
+      ),
+  );
   const [input, setInput] = useState<RegisterInput>({
     name: '',
     sku: '',
@@ -621,14 +607,9 @@ export function RegisterModal({
             </select>
           </label>
         </div>
-        {!actor.connected && <Button onClick={connect}>Միացնել դրամապանակը</Button>}
         <div className="modal-actions">
           <Button onClick={onClose}>Չեղարկել</Button>
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={busy || !actor.connected || !state.access[actor.orgId]}
-          >
+          <Button type="submit" variant="primary" disabled={busy || !state.access[actor.orgId]}>
             {busy ? 'Պատրաստվում է…' : 'Գրանցել և ստեղծել QR'}
           </Button>
         </div>
@@ -638,17 +619,12 @@ export function RegisterModal({
 }
 
 export function Participants() {
-  const { state, actor, request, connect } = useApp();
+  const { state, actor, request } = useWorkspace();
   const [target, setTarget] = useState<string | null>(null);
   const org = target ? organization(target) : null;
   if (actor.role !== 'admin') return <Empty title="Այս բաժինը հասանելի է վերահսկողին։" />;
   return (
     <>
-      {!actor.connected && (
-        <div>
-          <Button onClick={connect}>Միացնել դրամապանակը</Button>
-        </div>
-      )}
       <section className="card">
         <div className="table-scroll">
           <table className="responsive-table">
@@ -684,7 +660,7 @@ export function Participants() {
                         aria-checked={state.access[item.id]}
                         aria-label={`${item.name} մուտք`}
                         className={`toggle ${state.access[item.id] ? 'on' : ''}`}
-                        disabled={!!reason || !state.access[actor.orgId] || !actor.connected}
+                        disabled={!!reason || !state.access[actor.orgId]}
                         aria-describedby={reason ? `access-${item.id}` : undefined}
                         onClick={() => setTarget(item.id)}
                       >

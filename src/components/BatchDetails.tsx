@@ -1,4 +1,4 @@
-import { ExternalLink, FileJson2, MapPin, QrCode } from 'lucide-react';
+import { ExternalLink, FileCheck2, FileJson2, MapPin, QrCode, Truck } from 'lucide-react';
 import { type Batch, organization, routeFor } from '../domain/model';
 import { dateTime, shortDate } from '../lib/format';
 import { BatchBadge, GarmentArt, Modal } from './UI';
@@ -34,6 +34,23 @@ export default function BatchDetails({
             </button>
             <a className="button secondary small" href={`#/passport/${batch.id}`} onClick={onClose}>
               Անձնագիր <ExternalLink size={14} />
+            </a>
+            <a className="button secondary small" href={`#/routes/${batch.id}`} onClick={onClose}>
+              <MapPin size={15} /> Երթուղի
+            </a>
+            <a
+              className="button secondary small"
+              href={`#/transfers/${batch.id}`}
+              onClick={onClose}
+            >
+              <Truck size={15} /> Փոխանցում
+            </a>
+            <a
+              className="button secondary small"
+              href={`#/documents/${batch.id}`}
+              onClick={onClose}
+            >
+              <FileCheck2 size={15} /> Փաստաթղթեր
             </a>
           </div>
         </div>

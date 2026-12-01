@@ -1,105 +1,56 @@
 import { useState } from 'react';
-import { Check, Droplets, ExternalLink, ShieldCheck, Wallet, XCircle } from 'lucide-react';
-import { GAS_FEE, useApp } from '../store';
-import { organization, walletAddress } from '../domain/model';
+import { Check, Droplets, ShieldCheck, Wallet, XCircle } from 'lucide-react';
+import { GAS_FEE, useApp, useWorkspace } from '../store';
+import { organization } from '../domain/model';
 import { shortHash } from '../lib/format';
 import { CopyButton, Modal } from './UI';
 
-export function WalletControl({ publicView = false }: { publicView?: boolean }) {
-  const { actor, state, connect, disconnect, faucet, notify } = useApp();
+export function WalletControl() {
+  const { actor, state, session, faucet, notify } = useWorkspace();
   const [open, setOpen] = useState(false);
-  const connected = actor.connected && !publicView;
+  const address = session.address!;
   return (
     <>
-      <button
-        className={`button wallet-button ${connected ? 'connected' : 'secondary'}`}
-        onClick={() => setOpen(true)}
-      >
+      <button className="button wallet-button connected" onClick={() => setOpen(true)}>
         <Wallet size={16} />
-        {connected ? (
-          <>
-            <span className="mono">{shortHash(walletAddress(actor.orgId))}</span>
-            <span className="wallet-balance">
-              {(state.balances[actor.orgId] ?? 0).toFixed(3)} MOCK-ETH
-            </span>
-          </>
-        ) : (
-          'Connect Wallet'
-        )}
+        <span className="mono">{shortHash(address)}</span>
+        <span className="wallet-balance">
+          {(state.balances[actor.orgId] ?? 0).toFixed(3)} MOCK-ETH
+        </span>
       </button>
       {open && (
-        <Modal
-          title={connected ? 'Ձեր դրամապանակը' : 'Միացնել դրամապանակը'}
-          onClose={() => setOpen(false)}
-        >
-          {publicView || actor.role === 'consumer' ? (
-            <>
-              <div className="info-box">Ապրանքի պատմությունը դիտելու համար դրամապանակ պետք չէ։</div>
-              <button className="button primary full" onClick={() => setOpen(false)}>
-                Շարունակել դիտումը
-              </button>
-            </>
-          ) : (
-            <>
-              <div className="wallet-account">
-                <span className="avatar">{organization(actor.orgId).initials}</span>
-                <div>
-                  <strong>{organization(actor.orgId).name}</strong>
-                  <small className="mono">{shortHash(walletAddress(actor.orgId))}</small>
-                </div>
-                {actor.connected && (
-                  <CopyButton
-                    value={walletAddress(actor.orgId)}
-                    label="Պատճենել հասցեն"
-                    onResult={(copied) =>
-                      notify(
-                        copied ? 'Հասցեն պատճենված է։' : 'Պատճենումը հասանելի չէ։',
-                        copied ? 'success' : 'error',
-                      )
-                    }
-                  />
-                )}
-              </div>
-              {actor.connected ? (
-                <>
-                  <div className="balance-card">
-                    <span>Փորձնական հաշվեկշիռ</span>
-                    <strong>
-                      {(state.balances[actor.orgId] ?? 0).toFixed(3)} <small>MOCK-ETH</small>
-                    </strong>
-                  </div>
-                  <button
-                    className="button secondary full"
-                    onClick={faucet}
-                    disabled={!state.access[actor.orgId]}
-                  >
-                    <Droplets size={17} />
-                    Faucet · ստանալ 1 MOCK-ETH
-                  </button>
-                  <button
-                    className="text-button full"
-                    onClick={() => {
-                      disconnect();
-                      setOpen(false);
-                    }}
-                  >
-                    Անջատել դրամապանակը
-                  </button>
-                </>
-              ) : (
-                <button
-                  className="button primary full"
-                  disabled={!state.access[actor.orgId]}
-                  onClick={() => {
-                    connect();
-                    setOpen(false);
-                  }}
-                >
-                  Միացնել փորձնական դրամապանակը <ExternalLink size={15} />
-                </button>
-              )}
-            </>
-          )}
+        <Modal title="MetaMask" onClose={() => setOpen(false)}>
+          <div className="wallet-account">
+            <span className="avatar">{organization(actor.orgId).initials}</span>
+            <div>
+              <strong>{organization(actor.orgId).name}</strong>
+              <small className="mono">{shortHash(address)}</small>
+            </div>
+            <CopyButton
+              value={address}
+              label="Պատճենել հասցեն"
+              onResult={(copied) =>
+                notify(
+                  copied ? 'Հասցեն պատճենված է։' : 'Պատճենումը հասանելի չէ։',
+                  copied ? 'success' : 'error',
+                )
+              }
+            />
+          </div>
+          <div className="balance-card">
+            <span>Փորձնական հաշվեկշիռ</span>
+            <strong>
+              {(state.balances[actor.orgId] ?? 0).toFixed(3)} <small>MOCK-ETH</small>
+            </strong>
+          </div>
+          <button
+            className="button secondary full"
+            onClick={faucet}
+            disabled={!state.access[actor.orgId]}
+          >
+            <Droplets size={17} />
+            Faucet · ստանալ 1 MOCK-ETH
+          </button>
         </Modal>
       )}
     </>
